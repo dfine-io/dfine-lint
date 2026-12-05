@@ -67,15 +67,16 @@ export default defineRule({
       // 3. no-unsafe-optional-chaining — ?. in arithmetic where result is nullable (TypeChecker-verified)
       // = and == are no arithmetic: only this check skips them, require-atomic-updates below still runs
       if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.PlusToken && node.operatorToken.kind <= ts.SyntaxKind.PercentToken) {
-        for (const side of [node.left, node.right]) {
-          // Every link of a chain, a?.b.c and (a?.b) included; a non-null link (a?.b!) fails the type test
+        // Every link of a chain, a?.b.c and (a?.b) included; a non-null link (a?.b!) fails the type test
+        const nullableChain = [node.left, node.right].some((side) => {
           let operand: ts.Expression = side;
           while (ts.isParenthesizedExpression(operand)) operand = operand.expression;
-          if (ts.isOptionalChain(operand) && isNullableType(ctx.checker.getTypeAtLocation(operand))) {
-            ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
-              action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
-            });
-          }
+          return ts.isOptionalChain(operand) && isNullableType(ctx.checker.getTypeAtLocation(operand));
+        });
+        if (nullableChain) {
+          ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
+            action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
+          });
         }
       }
 

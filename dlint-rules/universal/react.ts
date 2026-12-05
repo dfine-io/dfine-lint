@@ -1,5 +1,5 @@
 // Enforces React patterns that compile but misbehave: components defined inside render,
-// unguarded setState in effects, async effect callbacks, and <button> without a type.
+// unguarded setState in effects, and <button> without a type. Async effect callbacks are no-misused-promises'.
 import ts from "typescript";
 import { defineRule, isInConditionalBranch, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
@@ -60,43 +60,26 @@ function isSafeSetStateArg(arg: ts.Expression): boolean {
     || arg.kind === ts.SyntaxKind.NullKeyword;
 }
 
-// A function passed straight to a call (.map, .then, useMemo): a callback the call runs, not a render
-function isCallArgument(fn: ts.Node): boolean {
-  return ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn);
+// A callback useMemo runs once per dependency change: what it defines keeps its identity across renders
+function isMemoCallback(fn: ts.Node, checker: ts.TypeChecker): boolean {
+  return ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn) && isReactHook(fn.parent, checker, "useMemo");
 }
 
-// The name a function can be mounted by: a declaration's own, or the variable it is bound to (const Inner = () => <i />)
-function mountNameOf(fn: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression): ts.Identifier | undefined {
-  if (ts.isFunctionDeclaration(fn)) return fn.name;
-  return ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name) ? fn.parent.name : undefined;
-}
-
-// The scope mounts the symbol as a JSX tag (<Inner />); a render helper called as renderRow() never remounts
-function isMountedIn(scope: ts.Node, symbol: ts.Symbol, checker: ts.TypeChecker): boolean {
-  let found = false;
+// The symbols a function mounts as JSX tags (<Inner />), read once per function; a helper called as row() is none
+function mountedSymbols(scope: ts.Node, checker: ts.TypeChecker, cache: Map<ts.Node, Set<ts.Symbol>>): Set<ts.Symbol> {
+  const cached = cache.get(scope);
+  if (cached) return cached;
+  const mounted = new Set<ts.Symbol>();
   function scan(n: ts.Node): void {
-    if (found) return;
-    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && checker.getSymbolAtLocation(n.tagName) === symbol) {
-      found = true;
-      return;
+    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName)) {
+      const sym = checker.getSymbolAtLocation(n.tagName);
+      if (sym) mounted.add(sym);
     }
     ts.forEachChild(n, scan);
   }
   scan(scope);
-  return found;
-}
-
-// JSX in parentheses or in a ternary branch (cond ? <A /> : <B />); a parenthesized number is none
-function isJsxResult(expr: ts.Expression): boolean {
-  if (ts.isParenthesizedExpression(expr)) return isJsxResult(expr.expression);
-  if (ts.isConditionalExpression(expr)) return isJsxResult(expr.whenTrue) || isJsxResult(expr.whenFalse);
-  return ts.isJsxElement(expr) || ts.isJsxSelfClosingElement(expr) || ts.isJsxFragment(expr);
-}
-
-// The body yields JSX: a returned element in a block, or an arrow's expression body
-function returnsJsx(body: ts.ConciseBody): boolean {
-  if (!ts.isBlock(body)) return isJsxResult(body);
-  return body.statements.some((s) => ts.isReturnStatement(s) && s.expression !== undefined && isJsxResult(s.expression));
+  cache.set(scope, mounted);
+  return mounted;
 }
 
 // Check if setState call is guarded (safe constant arg or arg references dependency symbols)
@@ -119,61 +102,36 @@ function isBehindCondition(call: ts.CallExpression, body: ts.Block): boolean {
   return body.statements.some((s) => s.end <= call.getStart() && ts.isIfStatement(s) && exits(s.thenStatement));
 }
 
-function hasAbortGuard(
-  body: ts.ConciseBody,
-  checker: ts.TypeChecker
-): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    // new AbortController(): the lib's class, however it is spelled locally
-    if (ts.isNewExpression(n)) {
-      const ctor = resolveCallee(n, checker);
-      if (ctor?.lib && ctor.name === "AbortController") { found = true; return; }
-    }
-    // Structural: let boolean variable (cleanup flag pattern — any name)
-    if (
-      ts.isVariableDeclaration(n) && n.initializer &&
-      (n.initializer.kind === ts.SyntaxKind.TrueKeyword || n.initializer.kind === ts.SyntaxKind.FalseKeyword) &&
-      ts.isVariableDeclarationList(n.parent) &&
-      !(n.parent.flags & ts.NodeFlags.Const)
-    ) {
-      found = true; return;
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(body);
-  return found;
-}
-
 export default defineRule({
   meta: {
     category: "quality",
-    description: "React patterns: nested-component, setState-in-effect, race-condition, use-button-type",
-    subChecks: 4,
+    description: "React patterns: nested-component, setState-in-effect, use-button-type",
+    subChecks: 3,
   },
   check(ctx) {
-    // Components exist only in JSX files; a nested `return (a + b)` in a .ts file is no component
-    if (ctx.sourceFile.languageVariant !== ts.LanguageVariant.JSX) return;
-
+    // JSX parses only in JSX files; hooks and their effects live in .ts files as well
+    const jsx = ctx.sourceFile.languageVariant === ts.LanguageVariant.JSX;
     const stateHooks = ctx.options.stateHooks ? new Set(ctx.options.stateHooks as string[]) : STATE_HOOKS;
+    const mounted = new Map<ts.Node, Set<ts.Symbol>>();
 
     ctx.walk((node) => {
-      // no-nested-component: component defined inside render
-      if ((ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && node.body && returnsJsx(node.body)) {
-        const name = mountNameOf(node);
-        const symbol = name && ctx.checker.getSymbolAtLocation(name);
-        // The render it sits in: the nearest enclosing function or method, unless a call runs it (.map, useMemo)
-        const parentFn = ts.findAncestor(node.parent, ts.isFunctionLike);
-        if (symbol && parentFn && !isCallArgument(parentFn) && !ctx.isSubCheckDisabled("nested-component") && isMountedIn(parentFn, symbol, ctx.checker)) {
+      // no-nested-component: a function mounted as a JSX tag (<Inner />) inside the function that defines it
+      if (jsx && (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && !ctx.isSubCheckDisabled("nested-component")) {
+        // Its name: a declaration's own, or what it is bound or assigned to (const Inner = () => <i />)
+        const name = ts.getNameOfDeclaration(node);
+        const symbol = name && ts.isIdentifier(name) ? ctx.checker.getSymbolAtLocation(name) : undefined;
+        // The render it sits in: the nearest enclosing function or method, unless useMemo keeps it
+        const parentFn = symbol && ts.findAncestor(node.parent, ts.isFunctionLike);
+        if (symbol && parentFn && mountedSymbols(parentFn, ctx.checker, mounted).has(symbol) && !isMemoCallback(parentFn, ctx.checker)) {
           ctx.reportAt(node, "Component defined inside render — extract to module scope to avoid re-mount on every render", { action: "extract-component", pattern: "const Inner = () => <JSX/>; // at module scope", reference: "https://react.dev/reference/rules" }, "nested-component");
         }
       }
 
-      // useEffect checks: shared guard for setState-in-effect + race-condition
+      // setState-in-effect: an unguarded setter call that runs while the effect runs
       if (ts.isCallExpression(node) && node.arguments.length > 0 && isReactHook(node, ctx.checker, "useEffect")) {
         const [callback, depsArg] = node.arguments;
-        if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
+        if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && ts.isBlock(callback.body)) {
+          const body = callback.body;
           const isEmptyDeps = depsArg && ts.isArrayLiteralExpression(depsArg) && depsArg.elements.length === 0;
 
           // Collect dep symbols for prop-sync detection (symbol identity, not name strings)
@@ -190,29 +148,19 @@ export default defineRule({
             }
           }
 
-          if (ts.isBlock(callback.body)) {
-            const body = callback.body;
-            function checkSetState(n: ts.Node): void {
-              // A setter in a nested function form, object methods and accessors too, runs later
-              if (ts.isFunctionLike(n)) return;
-              if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && isReactStateSetterCall(n, ctx.checker, stateHooks)) {
-                if (!isEmptyDeps && !isGuardedSetState(n, depSymbols, ctx.checker) && !isBehindCondition(n, body)) {
-                  ctx.reportAt(n, `Guard ${n.expression.text}() in useEffect with condition or move to event handler`, { action: "guard-setState", pattern: "Add guard condition or move to event handler" });
-                }
+          function checkSetState(n: ts.Node): void {
+            // A setter in a nested function form, a returned cleanup, object methods and accessors too, runs later
+            if (ts.isFunctionLike(n)) return;
+            if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && isReactStateSetterCall(n, ctx.checker, stateHooks)) {
+              if (!isEmptyDeps && !isGuardedSetState(n, depSymbols, ctx.checker) && !isBehindCondition(n, body)) {
+                ctx.reportAt(n, `Guard ${n.expression.text}() in useEffect with condition or move to event handler`, { action: "guard-setState", pattern: "Add guard condition or move to event handler" });
               }
-              ts.forEachChild(n, checkSetState);
             }
-            for (const stmt of callback.body.statements) {
-              if (!ts.isReturnStatement(stmt)) checkSetState(stmt);
-            }
+            ts.forEachChild(n, checkSetState);
           }
-
-          // no-race-condition-setState: an async callback returns a promise, so a returned cleanup never runs
-          if ((ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0 && !hasAbortGuard(callback.body, ctx.checker)) {
-            ctx.reportAt(callback, "Run async work in an inner function and return its cleanup -- an async useEffect callback cannot return one", { action: "add-abort-controller", pattern: "useEffect(() => { const ctrl = new AbortController(); load(ctrl.signal); return () => ctrl.abort(); }, deps)" });
-          }
+          checkSetState(body);
         }
-      } // close the useEffect checks
+      }
 
       // use-button-type: <button> without type attribute defaults to "submit"
       if (

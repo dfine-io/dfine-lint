@@ -123,7 +123,7 @@ export default defineRule({
     if (!hasDirective(ctx.sourceFile, "use server")) return;
 
     for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
-      if (!fn.name || !ts.isIdentifier(fn.name) || !fn.body) continue;
+      if (!fn.body) continue;
       if (!fn.parameters.some((p) => isUserData(ctx.checker.getTypeAtLocation(p), ctx.checker))) continue;
       if (bodyHasSafeParse(fn.body, ctx.checker)) continue;
 

@@ -1,4 +1,4 @@
-// react — nested-component, async-effect-no-cleanup (race), <button> without type.
+// react — nested-component, setState-in-effect, <button> without type.
 import React, { useEffect, useState } from "react";
 
 // NEGATIVE: a helper returning a parenthesized value is no component
@@ -43,11 +43,41 @@ export function Outer() {
   );
 }
 
-// POSITIVE: async useEffect without a cleanup / abort guard
-export function Race() {
-  useEffect(async () => { // EXPECT: react
-    await Promise.resolve();
+// POSITIVE: a component mounted inside a .map callback is rebuilt, and remounted, on every render
+export function Mapped({ ids }: { ids: number[] }) {
+  return <ul>{ids.map((id) => {
+    const Row = () => <li>{id}</li>; // EXPECT: react
+    return <Row key={id} />;
+  })}</ul>;
+}
+
+// NEGATIVE: useMemo keeps what its callback defines across renders
+export function Memoized() {
+  const view = React.useMemo(() => {
+    const Inner = () => <i />;
+    return <Inner />;
   }, []);
+  return view;
+}
+
+// POSITIVE: a mounted component returns JSX from a branch, and one is assigned instead of declared
+export function Branchy({ on }: { on: boolean }) {
+  const Inner = () => { // EXPECT: react
+    if (on) return <b />;
+    return null;
+  };
+  let Cell: React.FC;
+  Cell = () => <td />; // EXPECT: react
+  return <><Inner /><Cell /></>;
+}
+
+// POSITIVE: a setter called in a return statement still runs in the effect
+export function ReturnSet({ id }: { id: string }) {
+  const [facts, setFacts] = useState({ seen: false });
+  useEffect(() => {
+    return setFacts({ seen: true }); // EXPECT: react
+  }, [id]);
+  return facts;
 }
 
 // POSITIVE: an arrow component with an expression body, defined inside render
@@ -76,14 +106,6 @@ export class Legacy extends React.Component {
     const Cell = () => <td />; // EXPECT: react
     return <Cell />;
   }
-}
-
-// POSITIVE: a cleanup returned from an async effect resolves its promise, React never runs it
-export function LateCleanup() {
-  useEffect(async () => { // EXPECT: react
-    await Promise.resolve();
-    return () => undefined;
-  }, []);
 }
 
 // NEGATIVE: button with explicit type
@@ -136,23 +158,6 @@ export function Guarded({ id, open }: { id: string; open: boolean }) {
   return facts;
 }
 
-// NEGATIVE: the lib's AbortController guards an async effect
-export function Abortable() {
-  useEffect(async () => {
-    const ctrl = new AbortController();
-    await Promise.resolve(ctrl);
-  }, []);
-}
-
-// POSITIVE: a project class named AbortController is no abort guard
-export function FakeAbort() {
-  class AbortController { abort(): void {} }
-  useEffect(async () => { // EXPECT: react
-    const ctrl = new AbortController();
-    await Promise.resolve(ctrl);
-  }, []);
-}
-
 // NEGATIVE: a spread whose type requires `type` sets it
 export function SpreadBtn(props: { type: "button" | "submit" }) {
   return <button {...props}>Click</button>;
@@ -162,5 +167,3 @@ export function SpreadBtn(props: { type: "button" | "submit" }) {
 export function OptionalSpreadBtn(props: { type?: "button" }) {
   return <button {...props}>Click</button>; // EXPECT: react
 }
-
-void React;

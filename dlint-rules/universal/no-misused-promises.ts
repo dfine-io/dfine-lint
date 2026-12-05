@@ -33,6 +33,15 @@ export default defineRule({
       const isUseEffect = callee?.packageName === "react" && callee.name === "useEffect";
       if (!isUseEffect && !expectsVoidReturn(firstArg, ctx.checker)) return;
 
+      // An effect can return only a cleanup, so its async work moves into an inner function it aborts on cleanup
+      if (isUseEffect) {
+        ctx.reportAt(firstArg, "Run async work in an inner function inside useEffect and return its cleanup -- an async callback returns a Promise, never a cleanup", {
+          action: "add-abort-controller",
+          pattern: "useEffect(() => { const ctrl = new AbortController(); load(ctrl.signal); return () => ctrl.abort(); }, deps)",
+          reference: "https://react.dev/reference/react/useEffect",
+        });
+        return;
+      }
       const name = callee?.name ?? "callback";
 
       ctx.reportAt(

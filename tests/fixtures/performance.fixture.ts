@@ -53,4 +53,3 @@ export const longerChain = b.step().step().step().step().step().step().step().st
 
 // NEGATIVE: short chain
 export const okChain = b.step().step();
-void arr;

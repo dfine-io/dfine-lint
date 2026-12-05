@@ -125,7 +125,7 @@ These constraints need types and cross-file information, so a text-based linter 
 <details>
 <summary><strong>React</strong>: hook violations, effects, client/server boundary, render bugs</summary>
 
-- `react`: React pitfalls: components nested in components, `setState` in effects, race conditions, missing button `type`.
+- `react`: React pitfalls: components nested in components, `setState` in effects, missing button `type`.
 - `rules-of-hooks`: Hooks must run at the top level, never in conditions, loops, or after a return.
 - `exhaustive-deps`: Effect/callback/memo dependency arrays must list every value they use.
 - `effect-cleanup`: Effects that add listeners or timers must clean them up.
