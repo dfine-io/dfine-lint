@@ -1,53 +1,44 @@
 // Flags "use server" files where no export is transitively reachable from a "use client" file.
 // Unnecessary "use server" exposes internal functions as public RPC endpoints.
-// Reverse-import index built once per Program (memoized) → O(N·fileSize) instead of O(S·N·fileSize).
+// Import index (importers and client reach) built once per Program → O(N·fileSize) instead of O(S·N·fileSize).
 import ts from "typescript";
 import { collectValueImports, defineRule, hasDirective, resolveImportedModule, resolveSymbol } from "@dfine-io-gmbh/dlint";
 
-type ReverseIndex = { importers: Map<string, string[]>; clientReach: Map<string, boolean> };
-const indexCache = new WeakMap<ts.Program, ReverseIndex>();
+type ImportIndex = { importers: Map<string, string[]>; clientReach: Set<string> };
+const indexCache = new WeakMap<ts.Program, ImportIndex>();
 
-// Build "who imports file X" once per Program (reverse of the import graph).
-function buildReverseIndex(program: ts.Program): ReverseIndex {
+// Build "who imports file X" and every file a "use client" file reaches, once per Program.
+function buildImportIndex(program: ts.Program): ImportIndex {
   const importers = new Map<string, string[]>();
+  const imports = new Map<string, string[]>();
+  const clientReach = new Set<string>();
   for (const sf of program.getSourceFiles()) {
     if (sf.isDeclarationFile || program.isSourceFileFromExternalLibrary(sf)) continue;
+    if (hasDirective(sf, "use client")) clientReach.add(sf.fileName);
+    const targets: string[] = [];
+    imports.set(sf.fileName, targets);
     for (const literal of collectValueImports(program, sf)) {
       const resolved = resolveImportedModule(program, literal)?.resolvedFileName;
       if (!resolved) continue;
+      targets.push(resolved);
       const list = importers.get(resolved) ?? [];
       list.push(sf.fileName);
       importers.set(resolved, list);
     }
   }
-  return { importers, clientReach: new Map() };
+  // One walk from every client file at once, so no import cycle can cut a file's answer short;
+  // a Set's iterator also visits what is added while it runs
+  for (const file of clientReach) for (const target of imports.get(file) ?? []) clientReach.add(target);
+  return { importers, clientReach };
 }
 
-function getIndex(program: ts.Program): ReverseIndex {
+function getIndex(program: ts.Program): ImportIndex {
   let index = indexCache.get(program);
   if (!index) {
-    index = buildReverseIndex(program);
+    index = buildImportIndex(program);
     indexCache.set(program, index);
   }
   return index;
-}
-
-// Memoized: file is client-reachable if it (or any transitive importer) is a "use client" file.
-function isClientReachable(program: ts.Program, index: ReverseIndex, fileName: string, stack: Set<string>): boolean {
-  const cached = index.clientReach.get(fileName);
-  if (cached !== undefined) return cached;
-  if (stack.has(fileName)) return false;
-  const sf = program.getSourceFile(fileName);
-  if (!sf) { index.clientReach.set(fileName, false); return false; }
-  if (hasDirective(sf, "use client")) { index.clientReach.set(fileName, true); return true; }
-  stack.add(fileName);
-  let reachable = false;
-  for (const importer of index.importers.get(fileName) ?? []) {
-    if (isClientReachable(program, index, importer, stack)) { reachable = true; break; }
-  }
-  stack.delete(fileName);
-  index.clientReach.set(fileName, reachable);
-  return reachable;
 }
 
 export default defineRule({
@@ -65,7 +56,7 @@ export default defineRule({
     if (!hasFnExport) return;
 
     const index = getIndex(ctx.program);
-    if (isClientReachable(ctx.program, index, ctx.sourceFile.fileName, new Set())) return;
+    if (index.clientReach.has(ctx.sourceFile.fileName)) return;
 
     // No client chain: a non-client/non-server importer is an RSC prop-passing violation; else dead directive.
     let rscImporter: string | null = null;

@@ -22,6 +22,7 @@ const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((m: stri
 
 type ChainResult = readonly string[] | null;
 const reachCache = new WeakMap<ts.Program, Map<string, ChainResult>>();
+type Walk = { chains: Map<string, ChainResult>; seen: Set<string> }; // chains kept per program, files this walk entered
 
 // A builtin name an installed package resolves (the npm events or buffer polyfill) is that package, not the builtin
 function isServerOnlyRoot(specifier: string, resolved: ts.ResolvedModuleFull | undefined, nextServerApis: Set<string>): boolean {
@@ -29,47 +30,34 @@ function isServerOnlyRoot(specifier: string, resolved: ts.ResolvedModuleFull | u
 }
 
 // DFS: does `filePath` (transitively, via value imports) reach a server-only source?
-// Returns the chain of files to the server-only source, or null. "use server" files stop the walk (RPC bridge).
-function reachesServerOnly(program: ts.Program, filePath: string, stack: Set<string>, nextServerApis: Set<string>): ChainResult {
-  let memo = reachCache.get(program);
-  if (!memo) {
-    memo = new Map();
-    reachCache.set(program, memo);
-  }
-  if (memo.has(filePath)) return memo.get(filePath) ?? null;
-  if (stack.has(filePath)) return null;
+// Returns the chain of files to it, or null; "use server" stops the walk (RPC bridge), an entered file answers null.
+function reachesServerOnly(program: ts.Program, filePath: string, walk: Walk, nextServerApis: Set<string>): ChainResult {
+  if (walk.chains.has(filePath)) return walk.chains.get(filePath) ?? null;
+  if (walk.seen.has(filePath)) return null;
 
   const sf = program.getSourceFile(filePath);
-  if (!sf || sf.isDeclarationFile || program.isSourceFileFromExternalLibrary(sf)) {
-    memo.set(filePath, null);
-    return null;
-  }
-  if (hasDirective(sf, "use server")) {
-    memo.set(filePath, null);
+  if (!sf || sf.isDeclarationFile || program.isSourceFileFromExternalLibrary(sf) || hasDirective(sf, "use server")) {
+    walk.chains.set(filePath, null);
     return null;
   }
 
-  stack.add(filePath);
+  walk.seen.add(filePath);
   for (const literal of collectValueImports(program, sf)) {
     const resolved = resolveImportedModule(program, literal);
     if (isServerOnlyRoot(literal.text, resolved, nextServerApis)) {
-      stack.delete(filePath);
       const chain = [filePath];
-      memo.set(filePath, chain);
+      walk.chains.set(filePath, chain);
       return chain;
     }
     const target = resolved?.resolvedFileName;
     if (!target) continue;
-    const sub = reachesServerOnly(program, target, stack, nextServerApis);
+    const sub = reachesServerOnly(program, target, walk, nextServerApis);
     if (sub) {
-      stack.delete(filePath);
       const chain = [filePath, ...sub];
-      memo.set(filePath, chain);
+      walk.chains.set(filePath, chain);
       return chain;
     }
   }
-  stack.delete(filePath);
-  memo.set(filePath, null);
   return null;
 }
 
@@ -86,6 +74,8 @@ export default defineRule({
     if (!hasDirective(ctx.sourceFile, "use client")) return;
     const nextServerApis = ctx.options.nextServerApis ? new Set(ctx.options.nextServerApis as string[]) : NEXT_SERVER_APIS;
     const fromFile = ctx.sourceFile.fileName;
+    let chains = reachCache.get(ctx.program);
+    if (!chains) reachCache.set(ctx.program, (chains = new Map()));
 
     for (const literal of collectValueImports(ctx.program, ctx.sourceFile)) {
       const resolved = resolveImportedModule(ctx.program, literal);
@@ -98,7 +88,10 @@ export default defineRule({
       }
       const target = resolved?.resolvedFileName;
       if (!target) continue;
-      const chain = reachesServerOnly(ctx.program, target, new Set(), nextServerApis);
+      // A miss inside a cycle holds only once the whole walk missed, so then every file it entered misses too
+      const walk = { chains, seen: new Set<string>() };
+      const chain = reachesServerOnly(ctx.program, target, walk, nextServerApis);
+      if (!chain) for (const file of walk.seen) chains.set(file, null);
       if (chain) {
         ctx.reportAt(literal.parent, `Client reaches server-only module via: ${formatChain(fromFile, chain, ctx.projectRoot)} — split the module or route through a Server Action`, {
           action: "split-or-bridge",

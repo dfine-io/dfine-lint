@@ -40,12 +40,13 @@ verdict() {
   fi
 }
 
-# island_check <name> <config> <file under tests/> <rule>: lint from ROOT through --config and compare
-# the findings to the file's EXPECT markers.
+# island_check <name> <config> <files under tests/> <rule>: lint from ROOT through --config and compare
+# the findings to the files' EXPECT markers; several files, space-separated, share one run in that order.
 island_check() {
-  local actual
-  actual="$( (cd "$ROOT" && node "$CLI" --config "$2" --rules "$4" --files "$3" --format json --no-error 2>/dev/null) | finding_lines)"
-  verdict "$1" "$(expected_lines "$DIR/$3")" "$actual"
+  local actual expected=""
+  for f in $3; do expected="$expected $(expected_lines "$DIR/$f")"; done
+  actual="$( (cd "$ROOT" && node "$CLI" --config "$2" --rules "$4" --files $3 --format json --no-error 2>/dev/null) | finding_lines)"
+  verdict "$1" "$(printf '%s\n' $expected | sort -n | xargs)" "$actual"
 }
 
 # fixtures/variants/ holds a rule's second fixture in the other extension: beside x.fixture.tsx, an
@@ -388,10 +389,15 @@ print("ok")
 fi
 # use-server-island: unnecessary-use-server follows a barrel re-export to the client file, so actions.ts
 # keeps its directive (no finding); orphan.ts has no client caller and must fire, which proves the run is live.
+# The cycle checks lint two files in the order that once let an import cycle decide the second file's answer.
 US_CFG="$DIR/use-server-island.dlint.config.ts"
 if [ -f "$US_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "use-server-island" ]; }; then
   island_check use-server-island:barrel "$US_CFG" "use-server-island/src/actions.ts" unnecessary-use-server
   island_check use-server-island:orphan "$US_CFG" "use-server-island/src/orphan.ts" unnecessary-use-server
+  SO="use-server-island/src/cycle-server-only"
+  island_check use-server-island:cycle-server-only "$US_CFG" "$SO/client1.ts $SO/client2.ts" no-client-server-only-import
+  US="use-server-island/src/cycle-use-server"
+  island_check use-server-island:cycle-use-server "$US_CFG" "$US/save.ts $US/track.ts" unnecessary-use-server
 fi
 
 # rule-loading: every bundled rule loads (no "skipped rule", one id per rule file), and a consumer rule
