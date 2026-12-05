@@ -37,6 +37,14 @@ export function shadows(): number {
   const shadowName = 2; // EXPECT: typescript
   return shadowName;
 }
+// A catch binding is exempt from shadowed-binding, even when an outer variable shares its name
+export function catchShadow(): void {
+  try {
+    JSON.parse("{}");
+  } catch (shadowName: unknown) {
+    void shadowName;
+  }
+}
 // A getter's local shadows the module variable like a function's
 export class Shadowing {
   get value(): number {

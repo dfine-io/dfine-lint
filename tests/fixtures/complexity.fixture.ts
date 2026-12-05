@@ -40,6 +40,15 @@ export function tooManyStatements() { // EXPECT: complexity
   return s1 + s26;
 }
 
+// NEGATIVE: a nested getter's paths count on their own, not toward the function holding it
+export function holdsGetter(n: number) {
+  return {
+    get matches() {
+      return n === 1 || n === 2 || n === 3 || n === 4 || n === 5 || n === 6 || n === 7 || n === 8 || n === 9 || n === 10 || n === 11 || n === 12 || n === 13 || n === 14 || n === 15 || n === 16;
+    },
+  };
+}
+
 // NEGATIVE: simple function under all thresholds
 export function simple(a: number) {
   return a + 1;

@@ -85,15 +85,6 @@ function tokenizeNode(node: ts.Node, tokens: string[]): void {
   ts.forEachChild(node, (child) => tokenizeNode(child, tokens));
 }
 
-function countStatements(node: ts.Node): number {
-  if (ts.isBlock(node)) return node.statements.length;
-  let count = 0;
-  ts.forEachChild(node, (child) => {
-    if (ts.isStatement(child)) count++;
-  });
-  return count;
-}
-
 function getFunctionName(node: ts.Node, sf: ts.SourceFile): string {
   if (
     (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) &&
@@ -123,7 +114,7 @@ export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
     const body = isFunctionNode(node) && node.body && ts.isBlock(node.body) ? node.body : undefined;
 
     if (body) {
-      const stmtCount = countStatements(body);
+      const stmtCount = body.statements.length;
       if (stmtCount >= 5) {
         const tokens: string[] = [];
         tokenizeNode(body, tokens);

@@ -65,13 +65,7 @@ export default defineRule({
           !ts.isConditionalExpression(node.parent)
         ) {
           // Skip: parent chain already uses optional chaining
-          let ancestor: ts.Node | undefined = node.parent;
-          let guarded = false;
-          while (ancestor && !guarded) {
-            if (ts.isOptionalChain(ancestor)) guarded = true;
-            ancestor = ancestor.parent;
-          }
-          if (!guarded) {
+          if (!ts.findAncestor(node.parent, ts.isOptionalChain)) {
             ctx.reportAt(node, `Add null check for '${node.expression.getText(ctx.sourceFile).slice(0, 20)}' -- property access on nullable type`, { action: "add-null-guard", pattern: "Use expr?.property or add null guard", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" }, "null-check");
           }
         }
@@ -111,7 +105,7 @@ export default defineRule({
       // shadowed-binding: variable shadows enclosing function scope (not siblings, not globals)
       if (
         ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) &&
-        !ts.isCatchClause(node.parent?.parent)
+        !ts.isCatchClause(node.parent)
       ) {
         const name = node.name.text;
         const declSym = ctx.checker.getSymbolAtLocation(node.name);
@@ -147,7 +141,7 @@ export default defineRule({
       if (!offNoAny && node.kind === ts.SyntaxKind.AnyKeyword && !ctx.sourceFile.isDeclarationFile) {
         // Skip: catch variable type — handled by catch-unknown check above
         // AST: AnyKeyword → VariableDeclaration → CatchClause
-        if (ts.isVariableDeclaration(node.parent) && node.parent.parent && ts.isCatchClause(node.parent.parent)) return;
+        if (ts.isVariableDeclaration(node.parent) && ts.isCatchClause(node.parent.parent)) return;
         ctx.reportAt(node, "Explicit 'any' — use 'unknown' or specific type", { action: "replace-any", pattern: "Use unknown or a specific type instead of any", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" }, "no-explicit-any");
       }
     });

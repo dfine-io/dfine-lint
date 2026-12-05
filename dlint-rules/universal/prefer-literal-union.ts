@@ -3,14 +3,11 @@
 // Skips: external declarations, empty-string sentinel checks, narrowing-guard patterns
 // where the operand feeds a narrower literal-union setter or return inside the guarded branch.
 import ts from "typescript";
-import { defineRule, isLibDeclaration, isNodeModulesDeclaration, isSameReference, resolveSymbol } from "@dfine-io-gmbh/dlint";
+import { defineRule, isLibDeclaration, isNodeModulesDeclaration, isSameReference, resolveSymbol, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
+// The intrinsic string: a literal, a union and an intersection each carry their own flag instead
 function isPlainStringType(type: ts.Type): boolean {
-  if (!(type.flags & ts.TypeFlags.String)) return false;
-  if (type.flags & ts.TypeFlags.StringLiteral) return false;
-  if (type.isUnion()) return false;
-  if (type.isIntersection()) return false;
-  return true;
+  return (type.flags & ts.TypeFlags.String) !== 0;
 }
 
 function containsLiteralString(type: ts.Type): boolean {
@@ -42,7 +39,7 @@ function getLiteralSide(
 }
 
 function getOperandSymbol(operand: ts.Expression, checker: ts.TypeChecker): ts.Symbol | undefined {
-  if (ts.isIdentifier(operand)) return checker.getSymbolAtLocation(operand);
+  if (ts.isIdentifier(operand)) return valueSymbolOf(operand, checker);
   if (ts.isPropertyAccessExpression(operand)) return checker.getSymbolAtLocation(operand.name);
   return undefined;
 }

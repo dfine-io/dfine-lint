@@ -17,6 +17,7 @@ export interface Conf { // EXPECT: type-precision
 export const redundantTypeof = typeof s === "string"; // EXPECT: type-precision
 
 export const redundantNull = n !== null; // EXPECT: type-precision
+export const redundantUndefined = n !== undefined; // EXPECT: type-precision
 
 export const cfg: Cfg = { x: 1, y: 2 }; // EXPECT: type-precision
 

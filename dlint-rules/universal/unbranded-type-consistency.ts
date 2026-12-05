@@ -12,9 +12,7 @@ const inflowCache = new WeakMap<ts.Program, Map<ts.Node, Inflow>>();
 function isPlainString(type: ts.Type): boolean {
   if (type.flags & ts.TypeFlags.String) return true;
   if (type.isUnion()) {
-    return type.types.some(
-      (t) => t.flags & ts.TypeFlags.String && !(t.flags & ts.TypeFlags.StringLiteral),
-    );
+    return type.types.some((t) => (t.flags & ts.TypeFlags.String) !== 0);
   }
   return false;
 }

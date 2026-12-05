@@ -188,13 +188,14 @@ export default defineRule({
         !ctx.isSubCheckDisabled("redundant-nullcheck")
       ) {
         const op = node.operatorToken.kind;
-        const isStrictNull =
-          (op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken) &&
-          (node.right.kind === ts.SyntaxKind.UndefinedKeyword || node.right.kind === ts.SyntaxKind.NullKeyword);
-        const isLooseNull =
-          (op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken) &&
-          (node.right.kind === ts.SyntaxKind.NullKeyword || node.right.kind === ts.SyntaxKind.UndefinedKeyword);
-        if ((isStrictNull || isLooseNull) && ts.isIdentifier(node.left)) {
+        const isEquality =
+          op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+          op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
+        // `undefined` parses as an identifier, so its type decides, which also sees through a shadowing local
+        const isNullish =
+          node.right.kind === ts.SyntaxKind.NullKeyword ||
+          (ts.isIdentifier(node.right) && (ctx.checker.getTypeAtLocation(node.right).flags & ts.TypeFlags.Undefined) !== 0);
+        if (isEquality && ts.isIdentifier(node.left) && isNullish) {
           const operandType = ctx.checker.getTypeAtLocation(node.left);
           // Redundant only when null AND undefined are both unassignable to the operand.
           // any/unknown accept null/undefined, so they self-exclude without a flag check.
@@ -328,15 +329,13 @@ export default defineRule({
         }
       }
 
-      // Sub-check 9: no-string-literal-union — inline 2+ string literals in param/return type
+      // Sub-check 9: no-string-literal-union — inline 2+ string literals in a parameter or property type
       if (ts.isUnionTypeNode(node) && node.types.length >= 2) {
         const literalMembers = node.types.filter(
           (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)
         );
         if (literalMembers.length >= 2 && literalMembers.length === node.types.length) {
-          const inParam = ts.isParameter(node.parent) || ts.isPropertySignature(node.parent);
-          const inReturn = ts.isTypeAliasDeclaration(node.parent);
-          if (inParam && !inReturn) {
+          if (ts.isParameter(node.parent) || ts.isPropertySignature(node.parent)) {
             ctx.reportAt(
               node,
               `Extract inline string union to named type alias -- ${literalMembers.length} literal members`,
