@@ -197,6 +197,7 @@ OPT_FILE="options-island/src/sample.ts"
 if [ -f "$OPT_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "options" ]; }; then
   island_check options "$OPT_CFG" "$OPT_FILE" max-file-lines
   island_check options:cleanup-map-string "$OPT_CFG" "options-island/src/effect.ts" effect-cleanup
+  island_check options:clone-route "$OPT_CFG" "options-island/src/a/b/orders.ts options-island/src/c/d/invoices.ts" semantic-clone
 fi
 
 # nodup: prove no-duplicate-schema-export's `ignorePaths` option. keep.ts exports Twin (also in

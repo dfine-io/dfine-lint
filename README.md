@@ -370,7 +370,7 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `tokenizeFile`              | Extract normalized token blocks for clone detection          |
 | `tokenSimilarity`           | Bigram set Jaccard (prefer `tokenBagSimilarity`; goes in 2.0) |
 | `tokenBagSimilarity`        | Bigram Jaccard over multisets: each repeat counts            |
-| `sharesReceiverTypes`       | Do two blocks call methods on a common receiver type?        |
+| `sharesReceiverTypes`       | Common receiver type in two blocks, or one calls no method?  |
 | `collectTypeDeclarations`   | Discover all interfaces and type aliases                     |
 | `collectFunctionSignatures` | Extract function signature fingerprints                      |
 | `memberJaccard`             | Type member similarity score                                 |

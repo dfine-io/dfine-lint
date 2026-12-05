@@ -39,6 +39,18 @@ export function joinTags(tags: string[]): string { // EXPECT: semantic-clone@4
   return sorted.join(", ");
 }
 
+// A later method named like joinTags keeps its own body: joinTags above still pairs with mergeTags
+export class TagTools {
+  joinTags(tags: string[]): number {
+    let n = 0;
+    for (const t of tags) n += t.length;
+    const half = n / 2;
+    const rounded = Math.round(half);
+    const doubled = rounded * 2;
+    return doubled;
+  }
+}
+
 // POSITIVE: an identical twin of 10+ statements on another receiver type; syntactic-clone drops it, so semantic-clone keeps it
 type OrderStore = { read(id: number): number };
 export function sumOrders(store: OrderStore): number { // EXPECT: semantic-clone@4
