@@ -2,7 +2,8 @@
 // Unnecessary "use server" exposes internal functions as public RPC endpoints.
 // Import index (importers and client reach) built once per Program → O(N·fileSize) instead of O(S·N·fileSize).
 import ts from "typescript";
-import { collectValueImports, defineRule, hasDirective, resolveImportedModule, resolveSymbol } from "@dfine-io-gmbh/dlint";
+import { basename } from "node:path";
+import { collectValueImports, defineRule, hasDirective, isProjectSourceFile, resolveImportedModule, resolveSymbol } from "@dfine-io-gmbh/dlint";
 
 type ImportIndex = { importers: Map<string, string[]>; clientReach: Set<string> };
 const indexCache = new WeakMap<ts.Program, ImportIndex>();
@@ -13,7 +14,7 @@ function buildImportIndex(program: ts.Program): ImportIndex {
   const imports = new Map<string, string[]>();
   const clientReach = new Set<string>();
   for (const sf of program.getSourceFiles()) {
-    if (sf.isDeclarationFile || program.isSourceFileFromExternalLibrary(sf)) continue;
+    if (!isProjectSourceFile(sf)) continue;
     if (hasDirective(sf, "use client")) clientReach.add(sf.fileName);
     const targets: string[] = [];
     imports.set(sf.fileName, targets);
@@ -32,15 +33,6 @@ function buildImportIndex(program: ts.Program): ImportIndex {
   return { importers, clientReach };
 }
 
-function getIndex(program: ts.Program): ImportIndex {
-  let index = indexCache.get(program);
-  if (!index) {
-    index = buildImportIndex(program);
-    indexCache.set(program, index);
-  }
-  return index;
-}
-
 export default defineRule({
   meta: {
     category: "security",
@@ -55,7 +47,8 @@ export default defineRule({
       .some((e) => resolveSymbol(ctx.checker, e).declarations?.some((d) => ts.isFunctionDeclaration(d) || ts.isVariableDeclaration(d)));
     if (!hasFnExport) return;
 
-    const index = getIndex(ctx.program);
+    let index = indexCache.get(ctx.program);
+    if (!index) indexCache.set(ctx.program, (index = buildImportIndex(ctx.program)));
     if (index.clientReach.has(ctx.sourceFile.fileName)) return;
 
     // No client chain: a non-client/non-server importer is an RSC prop-passing violation; else dead directive.
@@ -63,7 +56,7 @@ export default defineRule({
     for (const importer of index.importers.get(ctx.sourceFile.fileName) ?? []) {
       const sf = ctx.program.getSourceFile(importer);
       if (!sf || hasDirective(sf, "use client") || hasDirective(sf, "use server")) continue;
-      rscImporter = importer.replace(/^.*\//, "");
+      rscImporter = basename(importer);
       break;
     }
 

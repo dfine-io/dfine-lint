@@ -4,7 +4,7 @@
 import ts from "typescript";
 import { relative } from "node:path";
 import { builtinModules } from "node:module";
-import { collectValueImports, defineRule, hasDirective, resolveImportedModule } from "@dfine-io-gmbh/dlint";
+import { collectValueImports, defineRule, hasDirective, isProjectSourceFile, resolveImportedModule } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -36,7 +36,7 @@ function reachesServerOnly(program: ts.Program, filePath: string, walk: Walk, ne
   if (walk.seen.has(filePath)) return null;
 
   const sf = program.getSourceFile(filePath);
-  if (!sf || sf.isDeclarationFile || program.isSourceFileFromExternalLibrary(sf) || hasDirective(sf, "use server")) {
+  if (!sf || !isProjectSourceFile(sf) || hasDirective(sf, "use server")) {
     walk.chains.set(filePath, null);
     return null;
   }
@@ -59,10 +59,6 @@ function reachesServerOnly(program: ts.Program, filePath: string, walk: Walk, ne
     }
   }
   return null;
-}
-
-function formatChain(root: string, chain: readonly string[], cwd: string): string {
-  return [root, ...chain].map((f) => relative(cwd, f)).join(" → ");
 }
 
 export default defineRule({
@@ -91,13 +87,15 @@ export default defineRule({
       // A miss inside a cycle holds only once the whole walk missed, so then every file it entered misses too
       const walk = { chains, seen: new Set<string>() };
       const chain = reachesServerOnly(ctx.program, target, walk, nextServerApis);
-      if (!chain) for (const file of walk.seen) chains.set(file, null);
-      if (chain) {
-        ctx.reportAt(literal.parent, `Client reaches server-only module via: ${formatChain(fromFile, chain, ctx.projectRoot)} — split the module or route through a Server Action`, {
-          action: "split-or-bridge",
-          pattern: "Move the server-only part behind 'use server' / a server-only sibling; keep the pure part client-safe.",
-        });
+      if (!chain) {
+        for (const file of walk.seen) chains.set(file, null);
+        continue;
       }
+      const chainText = [fromFile, ...chain].map((f) => relative(ctx.projectRoot, f)).join(" → ");
+      ctx.reportAt(literal.parent, `Client reaches server-only module via: ${chainText} — split the module or route through a Server Action`, {
+        action: "split-or-bridge",
+        pattern: "Move the server-only part behind 'use server' / a server-only sibling; keep the pure part client-safe.",
+      });
     }
   },
 });
