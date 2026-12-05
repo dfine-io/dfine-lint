@@ -49,9 +49,33 @@ export async function expand(deep: Deep<string>, wide: Wide<number>) {
   return [deep, wide];
 }
 
-// POSITIVE: an object param of any shape, required as well as optional
+// POSITIVE: an object param of any shape
 export async function anyShape(input: object) { // EXPECT: input-validation
   return Object.keys(input);
+}
+
+// POSITIVE: an index signature, an intersection, a constrained generic and {} carry objects as well
+export async function byKey(input: Record<string, Line>) { // EXPECT: input-validation
+  return Object.keys(input);
+}
+export async function joined(input: Nested & { note: string }) { // EXPECT: input-validation
+  return input.note;
+}
+export async function generic<T extends Nested>(input: T) { // EXPECT: input-validation
+  return input.meta.tag;
+}
+export async function empty(input: {}) { // EXPECT: input-validation
+  return input;
+}
+
+// POSITIVE: a lib type cut off by the depth cap is judged again where it sits shallower
+export async function deepFirst(input: Map<Array<Array<Array<Array<Array<Line>>>>>, Array<Line>>) { // EXPECT: input-validation
+  return input.size;
+}
+
+// NEGATIVE: a template literal id and a callback type carry no object data
+export async function byPrefix(id: `user-${string}`, input: { id: `user-${string}` }, done?: () => void) {
+  return [id, input.id, done];
 }
 
 // NEGATIVE: primitive param (not user-constructible)

@@ -14,20 +14,16 @@ import {
 // The checks that report a failure instead of throwing; validate() and validateAsync() exist from zod 4.5
 const SAFE_PARSE_NAMES = new Set(["safeParse", "safeParseAsync", "validate", "validateAsync"]);
 
+// Every primitive kind, template literals (`user-${string}`) and enums included
 const PRIMITIVE_FLAGS =
-  ts.TypeFlags.String |
-  ts.TypeFlags.Number |
-  ts.TypeFlags.Boolean |
-  ts.TypeFlags.BigInt |
-  ts.TypeFlags.Undefined |
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.BigIntLike |
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.ESSymbolLike |
+  ts.TypeFlags.VoidLike |
   ts.TypeFlags.Null |
-  ts.TypeFlags.Void |
-  ts.TypeFlags.Never |
-  ts.TypeFlags.ESSymbol |
-  ts.TypeFlags.StringLiteral |
-  ts.TypeFlags.NumberLiteral |
-  ts.TypeFlags.BooleanLiteral |
-  ts.TypeFlags.BigIntLiteral;
+  ts.TypeFlags.Never;
 
 function isBrandedType(type: ts.Type): boolean {
   if (!type.isIntersection()) return false;
@@ -49,17 +45,19 @@ function typeArgumentsOf(type: ts.Type, checker: ts.TypeChecker): readonly ts.Ty
   return isTypeReference(type) ? checker.getTypeArguments(type) : (type.aliasTypeArguments ?? []);
 }
 
-// Check if an object type's properties are all safe (branded, primitive, library); a lib container's members are no fields
+// An object type whose fields and index signatures are all safe; a lib container's members are no fields
 function isObjectWithSafeProperties(
   type: ts.Type,
   checker: ts.TypeChecker,
 ): boolean {
-  if (!(type.flags & ts.TypeFlags.Object) || (isTypeReference(type) && isLibraryType(type))) return false;
-  const props = type.getProperties();
-  return props.every((prop) => {
-    const propType = checker.getTypeOfSymbol(prop);
-    return isLeafSafe(propType, checker);
-  });
+  if (!(type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || (isTypeReference(type) && isLibraryType(type))) return false;
+  const members = [
+    ...checker.getPropertiesOfType(type).map((prop) => checker.getTypeOfSymbol(prop)),
+    ...checker.getIndexInfosOfType(type).map((info) => info.type),
+  ];
+  // {} declares nothing and admits any object; a function type carries no data
+  if (members.length === 0) return type.getCallSignatures().length > 0;
+  return members.every((member) => isLeafSafe(member, checker));
 }
 
 // Real params nest lib types a few levels; deeper counts as safe, as every lib type did before,
@@ -67,40 +65,30 @@ function isObjectWithSafeProperties(
 const MAX_TYPE_ARGUMENT_DEPTH = 5;
 
 // Recursively check if a type is safe: primitive, branded, or a lib type whose type arguments are safe
-function isLeafSafe(type: ts.Type, checker: ts.TypeChecker, seen: Set<ts.Type> = new Set(), depth = 0): boolean {
-  // A cyclic alias (Json = string | Json[]) meets itself again: safe when its other members are
-  if (seen.has(type)) return true;
-  seen.add(type);
+function isLeafSafe(type: ts.Type, checker: ts.TypeChecker, path: Set<ts.Type> = new Set(), depth = 0): boolean {
+  // A cyclic alias (Json = string | Json[]) meets itself on its own path: safe when its other members are.
+  // Only the path counts, so a type the depth cap cut off is judged again where it sits shallower
+  if (path.has(type)) return true;
+  path.add(type);
   const resolved = checker.getNonNullableType(type);
-  if (resolved.flags & PRIMITIVE_FLAGS) return true;
-  if (isBrandedType(resolved)) return true;
   // Array<Line> carries the caller's data, Array<string> and Headers do not
-  if (isLibraryType(resolved))
-    return depth >= MAX_TYPE_ARGUMENT_DEPTH || typeArgumentsOf(resolved, checker).every((t) => isLeafSafe(t, checker, seen, depth + 1));
-  if (resolved.isUnion())
-    return resolved.types.every((t) => isLeafSafe(t, checker, seen, depth));
-  return false;
+  const safe = (resolved.flags & PRIMITIVE_FLAGS) !== 0 || isBrandedType(resolved) || (isLibraryType(resolved)
+    ? depth >= MAX_TYPE_ARGUMENT_DEPTH || typeArgumentsOf(resolved, checker).every((t) => isLeafSafe(t, checker, path, depth + 1))
+    : resolved.isUnion() && resolved.types.every((t) => isLeafSafe(t, checker, path, depth)));
+  path.delete(type);
+  return safe;
 }
 
-// Does this function have at least one param that is a user-constructible object?
-function hasUserConstructibleParam(
-  params: readonly ts.ParameterDeclaration[],
-  checker: ts.TypeChecker,
-): boolean {
-  return params.some((p) => {
-    const type = checker.getTypeAtLocation(p);
-    if (isLeafSafe(type, checker)) return false;
-    if (isObjectWithSafeProperties(type, checker)) return false;
-    if (type.isUnion()) {
-      return type.types.some((t) => {
-        if (isLeafSafe(t, checker)) return false;
-        if (isObjectWithSafeProperties(t, checker)) return false;
-        return true;
-      });
-    }
-    // An object of any shape, the bare object keyword included
-    return (type.flags & (ts.TypeFlags.Object | ts.TypeFlags.NonPrimitive)) !== 0;
-  });
+// A param type the caller can fill with its own object data: any member of a union, a generic through its constraint
+function isUserData(type: ts.Type, checker: ts.TypeChecker): boolean {
+  if (type.flags & ts.TypeFlags.TypeParameter) {
+    const constraint = checker.getBaseConstraintOfType(type);
+    return constraint !== undefined && isUserData(constraint, checker);
+  }
+  if (type.isUnion()) return type.types.some((t) => isUserData(t, checker));
+  if (isLeafSafe(type, checker) || isObjectWithSafeProperties(type, checker)) return false;
+  // An object of any shape, the bare object keyword and intersections included
+  return (type.flags & (ts.TypeFlags.Object | ts.TypeFlags.NonPrimitive | ts.TypeFlags.Intersection)) !== 0;
 }
 
 // The callee is zod's safeParse, whatever the local name or the receiver's shape
@@ -136,7 +124,7 @@ export default defineRule({
 
     for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
       if (!fn.name || !ts.isIdentifier(fn.name) || !fn.body) continue;
-      if (!hasUserConstructibleParam(fn.parameters, ctx.checker)) continue;
+      if (!fn.parameters.some((p) => isUserData(ctx.checker.getTypeAtLocation(p), ctx.checker))) continue;
       if (bodyHasSafeParse(fn.body, ctx.checker)) continue;
 
       ctx.reportAt(

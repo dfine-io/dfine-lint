@@ -1,5 +1,5 @@
-// Detects common correctness issues: assignments in conditions, constant conditions,
-// comparison to self, unreachable code after return/throw/break.
+// Detects common correctness issues: self-assignment and self-comparison, useless catch, sparse arrays,
+// unsafe finally blocks, closures over loop variables, parameter reassignment and unreachable code.
 // These patterns are almost always bugs, not intentional logic.
 import ts from "typescript";
 import { defineRule, isInsideLoop, isSameReference, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
@@ -171,7 +171,6 @@ export default defineRule({
         isInsideLoop(node)
       ) {
         let capturesMutable = false;
-        const fnBody = node.body;
         function scanCapture(n: ts.Node): void {
           if (capturesMutable) return;
           // A property name is no capture, its receiver (i in i.toFixed()) is
@@ -188,7 +187,7 @@ export default defineRule({
           }
           ts.forEachChild(n, scanCapture);
         }
-        if (fnBody) scanCapture(fnBody);
+        scanCapture(node.body);
         if (capturesMutable) {
           ctx.reportAt(node, "Hoist function out of loop -- captures mutable outer variable", { action: "hoist-function", pattern: "const fn = (item) => ...; for (...) fn(item)" });
         }

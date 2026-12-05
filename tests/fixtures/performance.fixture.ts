@@ -48,6 +48,8 @@ interface Builder {
 }
 declare const b: Builder;
 export const longChain = b.step().step().step().step().step().step().step(); // EXPECT: performance
+// POSITIVE: one chain is one finding, however far past the limit it runs
+export const longerChain = b.step().step().step().step().step().step().step().step(); // EXPECT: performance
 
 // NEGATIVE: short chain
 export const okChain = b.step().step();

@@ -1,6 +1,5 @@
-// Enforces React best practices: no nested component definitions,
-// no object/array literals in JSX props (causes re-renders),
-// and proper hook dependency patterns. Prevents silent performance bugs.
+// Enforces React patterns that compile but misbehave: components defined inside render,
+// unguarded setState in effects, async effect callbacks, and <button> without a type.
 import ts from "typescript";
 import { defineRule, isInConditionalBranch, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
@@ -61,9 +60,30 @@ function isSafeSetStateArg(arg: ts.Expression): boolean {
     || arg.kind === ts.SyntaxKind.NullKeyword;
 }
 
-// A function passed straight to a call (.map, .then, a hook): a callback, not a component identity
+// A function passed straight to a call (.map, .then, useMemo): a callback the call runs, not a render
 function isCallArgument(fn: ts.Node): boolean {
   return ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn);
+}
+
+// The name a function can be mounted by: a declaration's own, or the variable it is bound to (const Inner = () => <i />)
+function mountNameOf(fn: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression): ts.Identifier | undefined {
+  if (ts.isFunctionDeclaration(fn)) return fn.name;
+  return ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name) ? fn.parent.name : undefined;
+}
+
+// The scope mounts the symbol as a JSX tag (<Inner />); a render helper called as renderRow() never remounts
+function isMountedIn(scope: ts.Node, symbol: ts.Symbol, checker: ts.TypeChecker): boolean {
+  let found = false;
+  function scan(n: ts.Node): void {
+    if (found) return;
+    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && checker.getSymbolAtLocation(n.tagName) === symbol) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(n, scan);
+  }
+  scan(scope);
+  return found;
 }
 
 // JSX in parentheses or in a ternary branch (cond ? <A /> : <B />); a parenthesized number is none
@@ -71,6 +91,12 @@ function isJsxResult(expr: ts.Expression): boolean {
   if (ts.isParenthesizedExpression(expr)) return isJsxResult(expr.expression);
   if (ts.isConditionalExpression(expr)) return isJsxResult(expr.whenTrue) || isJsxResult(expr.whenFalse);
   return ts.isJsxElement(expr) || ts.isJsxSelfClosingElement(expr) || ts.isJsxFragment(expr);
+}
+
+// The body yields JSX: a returned element in a block, or an arrow's expression body
+function returnsJsx(body: ts.ConciseBody): boolean {
+  if (!ts.isBlock(body)) return isJsxResult(body);
+  return body.statements.some((s) => ts.isReturnStatement(s) && s.expression !== undefined && isJsxResult(s.expression));
 }
 
 // Check if setState call is guarded (safe constant arg or arg references dependency symbols)
@@ -94,7 +120,7 @@ function isBehindCondition(call: ts.CallExpression, body: ts.Block): boolean {
 }
 
 function hasAbortGuard(
-  body: ts.Block,
+  body: ts.ConciseBody,
   checker: ts.TypeChecker
 ): boolean {
   let found = false;
@@ -109,7 +135,7 @@ function hasAbortGuard(
     if (
       ts.isVariableDeclaration(n) && n.initializer &&
       (n.initializer.kind === ts.SyntaxKind.TrueKeyword || n.initializer.kind === ts.SyntaxKind.FalseKeyword) &&
-      n.parent && ts.isVariableDeclarationList(n.parent) &&
+      ts.isVariableDeclarationList(n.parent) &&
       !(n.parent.flags & ts.NodeFlags.Const)
     ) {
       found = true; return;
@@ -118,10 +144,6 @@ function hasAbortGuard(
   }
   scan(body);
   return found;
-}
-
-function isHookWrapper(parent: ts.Node, checker: ts.TypeChecker): boolean {
-  return ts.isCallExpression(parent) && (isReactHook(parent, checker, "useCallback") || isReactHook(parent, checker, "useMemo"));
 }
 
 export default defineRule({
@@ -138,26 +160,13 @@ export default defineRule({
 
     ctx.walk((node) => {
       // no-nested-component: component defined inside render
-      if (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node)) {
-        // Check if this is a component (returns JSX) inside another component
-        const isJsxReturn = node.body && ts.isBlock(node.body)
-          ? node.body.statements.some((s) => ts.isReturnStatement(s) && !!s.expression && isJsxResult(s.expression))
-          : false;
-
-        if (isJsxReturn) {
-          // Skip: function inside object literal property (TanStack column defs, config objects)
-          if (ts.isPropertyAssignment(node.parent) || ts.isPropertyDeclaration(node.parent)) return;
-          // Skip: current function is a direct call argument (.map, .filter, .then callbacks)
-          if (isCallArgument(node)) return;
-          // Skip: IIFE — immediately invoked, not a persistent component identity
-          if (ts.isParenthesizedExpression(node.parent) && ts.isCallExpression(node.parent.parent) && node.parent.parent.expression === node.parent) return;
-          if (ctx.isSubCheckDisabled("nested-component")) return;
-
-          // The render it sits in: the nearest enclosing function, unless that is a callback or a hook wrapper
-          const parentFn = ts.findAncestor(node.parent, (n) => ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n));
-          if (parentFn && !isCallArgument(parentFn) && !isHookWrapper(parentFn.parent, ctx.checker)) {
-            ctx.reportAt(node, "Component defined inside render — extract to module scope to avoid re-mount on every render", { action: "extract-component", pattern: "const Inner = () => <JSX/>; // at module scope", reference: "https://react.dev/reference/rules" }, "nested-component");
-          }
+      if ((ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && node.body && returnsJsx(node.body)) {
+        const name = mountNameOf(node);
+        const symbol = name && ctx.checker.getSymbolAtLocation(name);
+        // The render it sits in: the nearest enclosing function or method, unless a call runs it (.map, useMemo)
+        const parentFn = ts.findAncestor(node.parent, ts.isFunctionLike);
+        if (symbol && parentFn && !isCallArgument(parentFn) && !ctx.isSubCheckDisabled("nested-component") && isMountedIn(parentFn, symbol, ctx.checker)) {
+          ctx.reportAt(node, "Component defined inside render — extract to module scope to avoid re-mount on every render", { action: "extract-component", pattern: "const Inner = () => <JSX/>; // at module scope", reference: "https://react.dev/reference/rules" }, "nested-component");
         }
       }
 
@@ -198,15 +207,12 @@ export default defineRule({
             }
           }
 
-          // no-race-condition-setState
-          if ((ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0 && ts.isBlock(callback.body)) {
-            const hasCleanup = callback.body.statements.some((s) => ts.isReturnStatement(s));
-            if (!hasCleanup && !hasAbortGuard(callback.body, ctx.checker)) {
-              ctx.reportAt(callback, "Add cleanup function to async useEffect -- return abort controller", { action: "add-abort-controller", pattern: "const ctrl = new AbortController(); return () => ctrl.abort();" });
-            }
+          // no-race-condition-setState: an async callback returns a promise, so a returned cleanup never runs
+          if ((ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0 && !hasAbortGuard(callback.body, ctx.checker)) {
+            ctx.reportAt(callback, "Run async work in an inner function and return its cleanup -- an async useEffect callback cannot return one", { action: "add-abort-controller", pattern: "useEffect(() => { const ctrl = new AbortController(); load(ctrl.signal); return () => ctrl.abort(); }, deps)" });
           }
         }
-      } // close isUseEffectCall
+      } // close the useEffect checks
 
       // use-button-type: <button> without type attribute defaults to "submit"
       if (

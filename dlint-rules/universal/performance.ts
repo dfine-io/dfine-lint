@@ -1,5 +1,5 @@
-// Flags performance antipatterns: regex in loops, array spread in accumulator,
-// unbounded .map()/.filter() chains, and expensive operations in hot paths.
+// Flags performance antipatterns: regex built in loops, blocking fs calls, long method chains,
+// array mutation inside .map()/.filter(), delete on collections and barrel imports.
 // These patterns cause O(n^2) or worse degradation at scale.
 import ts from "typescript";
 import { defineRule, extendsLibType, isBuiltinCollection, isInsideLoop, isNodeModulesDeclaration, isTypeOnlyImport, resolveCallee, resolveImportedModule } from "@dfine-io-gmbh/dlint";
@@ -15,10 +15,16 @@ const SYNC_IO = new Set([
 const MAX_CHAIN_DEPTH = 6;
 // ===========================================================================
 
+// An inner call of a method chain (a.b() in a.b().c()), whose chain is counted at its outermost call
+function isInnerChainCall(call: ts.CallExpression): boolean {
+  const access = call.parent;
+  return ts.isPropertyAccessExpression(access) && ts.isCallExpression(access.parent) && access.parent.expression === access;
+}
+
 export default defineRule({
   meta: {
     category: "performance",
-    description: "Regex-in-loop, sync-io, long-chain, array-mutation-in-callback, barrel-import",
+    description: "Regex-in-loop, sync-io, long-chain, array-mutation-in-callback, array-delete, barrel-import",
     subChecks: 6,
   },
   check(ctx) {
@@ -41,8 +47,8 @@ export default defineRule({
         }
       }
 
-      // long-chain: method chain depth > 6 (exempt third-party builder chains)
-      if (!offLongChain && ts.isCallExpression(node)) {
+      // long-chain: method chain depth > 6 (exempt third-party builder chains), one finding per chain
+      if (!offLongChain && ts.isCallExpression(node) && !isInnerChainCall(node)) {
         let depth = 0;
         let current: ts.Node = node;
         let isThirdPartyChain = false;
@@ -76,8 +82,6 @@ export default defineRule({
         const callParent = fn.parent;
         if (ts.isCallExpression(callParent) && ts.isPropertyAccessExpression(callParent.expression)) {
           const cbMethod = callParent.expression.name.text;
-          // Skip .reduce() — .push() on accumulator is the standard pattern
-          if (cbMethod === "reduce") return;
           if (cbMethod === "map" || cbMethod === "filter") {
             const cbReceiverType = ctx.checker.getTypeAtLocation(callParent.expression.expression);
             if (ctx.checker.isArrayType(cbReceiverType) || ctx.checker.isTupleType(cbReceiverType)) {

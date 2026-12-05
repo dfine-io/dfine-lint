@@ -1,6 +1,6 @@
-// Detects safety issues: unchecked optional chaining results, nullish coalescing
-// with non-nullable types, and unsafe type narrowing patterns.
-// Safety issues compile but can cause runtime null/undefined errors.
+// Detects code that compiles but fails at runtime: constructor returns, async promise executors,
+// optional chains in arithmetic, lost updates across await, parseInt without radix,
+// unchanging loop conditions, non-Error rejections and array callbacks without a return.
 import ts from "typescript";
 import { defineRule, isNullableType, isWriteTarget, resolveCallee, unwrapPromiseType, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
@@ -65,22 +65,17 @@ export default defineRule({
       }
 
       // 3. no-unsafe-optional-chaining — ?. in arithmetic where result is nullable (TypeChecker-verified)
-      if (ts.isBinaryExpression(node)) {
-        const isArithmetic = node.operatorToken.kind >= ts.SyntaxKind.PlusToken &&
-          node.operatorToken.kind <= ts.SyntaxKind.PercentToken;
-        const checkSide = (n: ts.Node): void => {
-          // Every link of a chain, a?.b.c included; a non-null link (a?.b!) fails the type test below
-          if (!ts.isOptionalChain(n)) return;
-          if (isNullableType(ctx.checker.getTypeAtLocation(n))) {
+      // = and == are no arithmetic: only this check skips them, require-atomic-updates below still runs
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.PlusToken && node.operatorToken.kind <= ts.SyntaxKind.PercentToken) {
+        for (const side of [node.left, node.right]) {
+          // Every link of a chain, a?.b.c and (a?.b) included; a non-null link (a?.b!) fails the type test
+          let operand: ts.Expression = side;
+          while (ts.isParenthesizedExpression(operand)) operand = operand.expression;
+          if (ts.isOptionalChain(operand) && isNullableType(ctx.checker.getTypeAtLocation(operand))) {
             ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
               action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
             });
           }
-        };
-        // = and == are no arithmetic: only this check skips them, require-atomic-updates below still runs
-        if (isArithmetic) {
-          checkSide(node.left);
-          checkSide(node.right);
         }
       }
 

@@ -50,6 +50,42 @@ export function Race() {
   }, []);
 }
 
+// POSITIVE: an arrow component with an expression body, defined inside render
+export function Shell() {
+  const Row = () => <li />; // EXPECT: react
+  return <ul><Row /></ul>;
+}
+
+// NEGATIVE: a render prop is called, not mounted, so it holds no component identity
+declare function List(props: { render: (n: number) => React.ReactNode }): React.ReactNode;
+export function Rows() {
+  return <List render={(n) => { return <li>{n}</li>; }} />;
+}
+
+// NEGATIVE: a render helper called as a function is never mounted, so it never remounts
+export function Rows2({ ids }: { ids: number[] }) {
+  const row = (n: number) => {
+    return <li>{n}</li>;
+  };
+  return <ul>{ids.map(row)}{row(0)}</ul>;
+}
+
+// POSITIVE: a component defined inside a class component's render method
+export class Legacy extends React.Component {
+  render() {
+    const Cell = () => <td />; // EXPECT: react
+    return <Cell />;
+  }
+}
+
+// POSITIVE: a cleanup returned from an async effect resolves its promise, React never runs it
+export function LateCleanup() {
+  useEffect(async () => { // EXPECT: react
+    await Promise.resolve();
+    return () => undefined;
+  }, []);
+}
+
 // NEGATIVE: button with explicit type
 export function OkBtn() {
   return <button type="button">Click</button>;
