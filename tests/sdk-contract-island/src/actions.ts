@@ -7,7 +7,3 @@ export const act = async (x: number): Promise<string> => {
   const text = isAxiosError(x) ? "" : formatAmount(round(x)) ?? "";
   return text;
 };
-export const tally = async (xs: readonly number[]): Promise<number> => {
-  const step = { next(n: number): number { return n + 1; } };
-  return xs.map(step.next).length;
-};

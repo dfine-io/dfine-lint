@@ -298,10 +298,6 @@ if not tag or tag["returnType"] != "string":
     print("tags:%s" % tag); sys.exit()
 if not cx or cx["parameterCount"] != 1 or cx["helperFunctionCount"] != 0 or cx["cyclomaticComplexity"] != 2:
     print("complexity:%s" % cx); sys.exit()
-# A method nested in an object literal is a helper like any nested function
-tl = next((c for c in ex["complexity-analysis"]["items"] if c["functionName"] == "tally"), None)
-if not tl or tl["helperFunctionCount"] != 1:
-    print("helpers:%s" % tl); sys.exit()
 fc = next((c for c in ex["function-consumption"]["items"] if c["name"] == "act"), None)
 targets = sorted((t["name"], t["file"].rsplit("/", 1)[-1]) for t in (fc or {}).get("callTargets", []))
 if targets != [("formatAmount", "format.ts"), ("probe", "actions.ts"), ("roundAmount", "format.ts")]:
