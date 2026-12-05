@@ -107,9 +107,9 @@ export default defineRule({
       const head = chain[0];
       if (!head) return;
       // A try around the chain orders its failures; the walk stops at the function the chain runs in
-      for (let parent = head.stmt.parent; !ts.isFunctionLike(parent) && !ts.isSourceFile(parent); parent = parent.parent) {
-        if (ts.isTryStatement(parent) || ts.isCatchClause(parent)) return;
-      }
+      const guarded = ts.findAncestor(head.stmt.parent, (parent) =>
+        ts.isFunctionLike(parent) || ts.isSourceFile(parent) ? "quit" : ts.isTryStatement(parent) || ts.isCatchClause(parent));
+      if (guarded) return;
 
       for (let i = 0; i < chain.length - 1; i++) {
         const first = chain[i];

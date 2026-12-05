@@ -40,9 +40,14 @@ function matchHookKind(
   return null;
 }
 
+// The function forms a component, hook or callback is written in
+function isPlainFunction(n: ts.Node): n is ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration {
+  return ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n);
+}
+
 // A function nested in body runs on its own schedule, so the body's own scans skip it
 function isNestedFunction(n: ts.Node, body: ts.Node | undefined): boolean {
-  return n !== body && (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n));
+  return n !== body && isPlainFunction(n);
 }
 
 function collectHookDecls(
@@ -58,27 +63,17 @@ function collectHookDecls(
       ts.isCallExpression(n.initializer)
     ) {
       const hookName = matchHookKind(n.initializer, checker);
-      if (hookName) {
-        if (ts.isArrayBindingPattern(n.name)) {
-          const el = n.name.elements[0];
-          if (el && ts.isBindingElement(el) && ts.isIdentifier(el.name)) {
-            results.push({
-              hookName,
-              stateType: checker.getTypeAtLocation(el.name),
-              stateName: el.name.text,
-              node: n.initializer,
-              varDecl: n,
-            });
-          }
-        } else if (ts.isIdentifier(n.name)) {
-          results.push({
-            hookName,
-            stateType: checker.getTypeAtLocation(n.name),
-            stateName: n.name.text,
-            node: n.initializer,
-            varDecl: n,
-          });
-        }
+      // The state name: [state, setState] = useState() or ref = useRef()
+      const first = ts.isArrayBindingPattern(n.name) ? n.name.elements[0] : undefined;
+      const stateId = first && ts.isBindingElement(first) ? first.name : n.name;
+      if (hookName && ts.isIdentifier(stateId)) {
+        results.push({
+          hookName,
+          stateType: checker.getTypeAtLocation(stateId),
+          stateName: stateId.text,
+          node: n.initializer,
+          varDecl: n,
+        });
       }
     }
     ts.forEachChild(n, scan);
@@ -171,7 +166,7 @@ function hasCoupledCallback(
   writesBoth: (body: ts.Block) => boolean,
 ): boolean {
   const walk = (n: ts.Node): boolean => {
-    const own = (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) && n.body && ts.isBlock(n.body) ? n.body : undefined;
+    const own = isPlainFunction(n) && n.body && ts.isBlock(n.body) ? n.body : undefined;
     return (own !== undefined && writesBoth(own)) || (ts.forEachChild(n, walk) ?? false);
   };
   return walk(fnBody);
@@ -188,12 +183,7 @@ export default defineRule({
     const stateClusterThreshold = ctx.ruleOption.number("stateClusterThreshold", STATE_CLUSTER_THRESHOLD);
 
     ctx.walk((node) => {
-      if (
-        !ts.isFunctionDeclaration(node) &&
-        !ts.isArrowFunction(node) &&
-        !ts.isFunctionExpression(node)
-      )
-        return;
+      if (!isPlainFunction(node)) return;
 
       const decls = collectHookDecls(node, ctx.checker);
       if (decls.length === 0) return;

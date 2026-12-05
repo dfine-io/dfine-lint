@@ -70,10 +70,9 @@ export function returnTypeHasProperties(
 
 // Name of the ambient `declare module "x"` block around a declaration; "node:fs" and "fs" name one builtin
 function ambientModuleName(decl: ts.Node): string | undefined {
-  for (let n = decl.parent; n; n = n.parent) {
-    if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) return n.name.text.replace(/^node:/, "");
-  }
-  return undefined;
+  const block = ts.findAncestor(decl.parent, (n): n is ts.ModuleDeclaration & { name: ts.StringLiteral } =>
+    ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name));
+  return block?.name.text.replace(/^node:/, "");
 }
 
 /** TypeChecker: verify identifier resolves into a specific npm package (path-exact, or its ambient module) */

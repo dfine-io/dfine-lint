@@ -3,6 +3,8 @@
 import ts from "typescript";
 import { defineRule } from "@dfine-io-gmbh/dlint";
 
+const RESTRICTED_NAMES = new Set(["undefined", "NaN", "Infinity", "eval", "arguments"]);
+
 export default defineRule({
   meta: {
     category: "quality",
@@ -14,8 +16,7 @@ export default defineRule({
       // no-shadow-restricted-names — shadowing undefined, NaN, Infinity
       if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isFunctionDeclaration(node)) &&
           node.name && ts.isIdentifier(node.name)) {
-        const restricted = new Set(["undefined", "NaN", "Infinity", "eval", "arguments"]);
-        if (restricted.has(node.name.text)) {
+        if (RESTRICTED_NAMES.has(node.name.text)) {
           ctx.reportAt(node.name, `Rename variable -- shadows restricted name '${node.name.text}'`, {
             action: "rename", pattern: "Use a different variable name", reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Lexical_grammar",
           });

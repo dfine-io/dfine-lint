@@ -55,7 +55,7 @@ These constraints need types and cross-file information, so a text-based linter 
 - `no-debug-code`: Catches leftover `debugger` statements before they ship.
 - `no-redundant-zod-parse`: Skips re-validating data that is already typed to the schema.
 - `banned-syntax`: Blocks footguns: `void`, labels, `delete` on variables, global assignment.
-- `syntax`: Nudges to modern JS: `const` over `var`, template strings, object shorthand.
+- `syntax`: Nudges to modern JS: `const` over `var`, template strings, spread and rest syntax, `**`, number and regex literals.
 
 </details>
 

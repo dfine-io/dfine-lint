@@ -13,8 +13,7 @@ function carriesParameter(node: ts.Node, checker: ts.TypeChecker, seen: Set<ts.D
     const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
     if (!decl) return false;
     // A destructured name answers for what its pattern unpacks: function f({ url }) or const { url } = opts
-    let root: ts.Declaration = decl;
-    while (ts.isBindingElement(root)) root = root.parent.parent;
+    const root = ts.isBindingElement(decl) ? ts.walkUpBindingElementsAndPatterns(decl) : decl;
     if (seen.has(root)) return false;
     if (ts.isParameter(root)) return true;
     if (!ts.isVariableDeclaration(root) || !root.initializer) return false;

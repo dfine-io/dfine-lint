@@ -1,13 +1,12 @@
-// Flags syntax antipatterns: nested ternaries, deeply nested callbacks,
-// excessive chaining, and overly long expressions.
-// Complex syntax makes code harder to read, debug, and maintain.
+// Nudges to modern JS syntax: no-var, prefer-const, prefer-template, prefer-spread, prefer-rest-params,
+// prefer-exponentiation-operator, prefer-numeric-literals and prefer-regex-literals.
 import ts from "typescript";
 import { defineRule, extendsLibType, isLibDeclaration, isNullishValue, isStringType, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
     category: "quality",
-    description: "Modern JS syntax: no-var, prefer-const, prefer-template, object-shorthand",
+    description: "Modern JS syntax: no-var, prefer-const, prefer-template, spread, rest params, **, number and regex literals",
     subChecks: 8,
   },
   check(ctx) {

@@ -4,10 +4,7 @@
 import ts from "typescript";
 import { defineRule, resolveSymbol, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
-const deprecatedCache = new WeakMap<
-  import("typescript").Symbol,
-  string | null
->();
+const deprecatedCache = new WeakMap<ts.Symbol, string | null>();
 
 export default defineRule({
   meta: {
@@ -43,20 +40,17 @@ export default defineRule({
       ) !== undefined;
     }
 
+    function reportDeprecated(node: ts.Node, name: string, reason: string): void {
+      ctx.reportAt(node, `Replace deprecated '${name}'${reason !== "deprecated" ? `: ${reason}` : ""}`, {
+        action: "replace-deprecated",
+        pattern: "Use the recommended replacement from the deprecation notice",
+      });
+    }
+
     function check(node: ts.Identifier, name: string): void {
       const reason = isDeprecated(node);
       // The deprecation test hits a per-symbol cache; the ancestor walk only runs for a deprecated hit
-      if (reason && !isInOwnDeclaration(node)) {
-        ctx.reportAt(
-          node,
-          `Replace deprecated '${name}'${reason !== "deprecated" ? `: ${reason}` : ""}`,
-          {
-            action: "replace-deprecated",
-            pattern:
-              "Use the recommended replacement from the deprecation notice",
-          }
-        );
-      }
+      if (reason && !isInOwnDeclaration(node)) reportDeprecated(node, name, reason);
     }
 
     ctx.walk((node) => {
@@ -70,11 +64,7 @@ export default defineRule({
         // A call node has no symbol: test the callee, so a deprecated function may call itself
         if (isInOwnDeclaration(callee)) return;
         const name = ts.isIdentifier(callee) || ts.isPrivateIdentifier(callee) ? callee.text : "call";
-        const reason = ts.getTextOfJSDocComment(depTag.comment) || "deprecated";
-        ctx.reportAt(node, `Replace deprecated '${name}'${reason !== "deprecated" ? `: ${reason}` : ""}`, {
-          action: "replace-deprecated",
-          pattern: "Use the recommended replacement from the deprecation notice",
-        });
+        reportDeprecated(node, name, ts.getTextOfJSDocComment(depTag.comment) || "deprecated");
         return;
       }
       if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) {

@@ -26,19 +26,21 @@ export default defineRule({
     };
 
     function scan(node: ts.Node): void {
-      const [url] = ts.isCallExpression(node) ? node.arguments : [];
-      // The global fetch (TS lib DOM or @types/node), globalThis.fetch included; a local fetch helper is not it
-      const callee = url && ts.isCallExpression(node) ? resolveCallee(node, ctx.checker) : undefined;
-      if (url && callee?.global && callee.name === "fetch" && isUserControlledUrl(url)) {
-        ctx.reportAt(
-          node,
-          "Replace user-controlled URL in fetch() with literal URL or allowlist -- SSRF risk",
-          {
-            action: "use-literal-url",
-            pattern: "Use string literal URL or validate against allowlist",
-            reference: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
-          }
-        );
+      if (ts.isCallExpression(node)) {
+        const [url] = node.arguments;
+        // The global fetch (TS lib DOM or @types/node), globalThis.fetch included; a local fetch helper is not it
+        const callee = url ? resolveCallee(node, ctx.checker) : undefined;
+        if (url && callee?.global && callee.name === "fetch" && isUserControlledUrl(url)) {
+          ctx.reportAt(
+            node,
+            "Replace user-controlled URL in fetch() with literal URL or allowlist -- SSRF risk",
+            {
+              action: "use-literal-url",
+              pattern: "Use string literal URL or validate against allowlist",
+              reference: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
+            }
+          );
+        }
       }
       ts.forEachChild(node, scan);
     }

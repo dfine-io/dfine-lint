@@ -73,7 +73,8 @@ export default defineRule({
 
 ## Helper catalogue
 
-- Put every piece of shared logic into these SDK helpers - never copy it between rules.
+- Ask every compiler question through these SDK helpers, and add a missing one to the SDK.
+- Keep rule-specific logic in its rule - a copy of it in another rule is intended, as rules ship alone.
 
 ### Authoring
 

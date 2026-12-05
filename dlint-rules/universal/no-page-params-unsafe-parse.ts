@@ -62,7 +62,7 @@ function unwrapExpression(node: ts.Node): ts.Node {
       current = current.expression;
       continue;
     }
-    if (ts.isAsExpression(current) || ts.isTypeAssertionExpression(current)) {
+    if (ts.isAsExpression(current) || ts.isTypeAssertionExpression(current) || ts.isSatisfiesExpression(current)) {
       current = current.expression;
       continue;
     }
@@ -115,10 +115,10 @@ function symbolOriginatesFromParams(
     return expressionOriginatesFromParams(decl.initializer, checker, paramSymbols, visited);
   }
 
-  // const { id } = <init> or const [a, b] = <init>
+  // const { id } = <init> or const [a, b] = <init>; a callback parameter's pattern stops the climb
   if (ts.isBindingElement(decl)) {
-    const declaration = ts.findAncestor(decl.parent, ts.isVariableDeclaration);
-    if (declaration?.initializer) {
+    const declaration = ts.walkUpBindingElementsAndPatterns(decl);
+    if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
       return expressionOriginatesFromParams(declaration.initializer, checker, paramSymbols, visited);
     }
   }

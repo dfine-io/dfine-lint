@@ -1,7 +1,7 @@
 // Enforces 9 sub-checks for type safety and semantic identity principles.
 // Checks: Partial to Pick, Record to named keys, index signatures,
-// redundant typeof, const to satisfies, in to discriminant, mutable to readonly,
-// inline union to named type alias, redundant null check. Precision at the source eliminates downstream guards.
+// redundant typeof, redundant null check, const to satisfies, in to discriminant, mutable to readonly,
+// inline union to named type alias. Precision at the source eliminates downstream guards.
 import ts from "typescript";
 import { defineRule, isFunctionNode, isLibDeclaration, isNullishValue, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
@@ -17,8 +17,7 @@ function getLiteralKeys(obj: ts.ObjectLiteralExpression): string[] {
   const keys: string[] = [];
   for (const prop of obj.properties) {
     if (ts.isPropertyAssignment(prop)) {
-      if (ts.isIdentifier(prop.name)) keys.push(prop.name.text);
-      else if (ts.isStringLiteral(prop.name)) keys.push(prop.name.text);
+      if (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) keys.push(prop.name.text);
     } else if (ts.isShorthandPropertyAssignment(prop)) {
       keys.push(prop.name.text); // ShorthandPropertyAssignment.name: Identifier
     }
@@ -98,7 +97,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 3: record-known-keys — Record<string, V> with literal-key object literal
+      // Sub-check 2: record-known-keys — Record<string, V> with literal-key object literal
       if (
         ts.isVariableDeclaration(node) &&
         node.type &&
@@ -124,7 +123,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 4: index-signature-abuse — [key: string]: T alongside named properties
+      // Sub-check 3: index-signature-abuse — [key: string]: T alongside named properties
       if (
         ts.isInterfaceDeclaration(node) ||
         ts.isTypeLiteralNode(node)
@@ -149,7 +148,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 5: redundant-typeof — typeof guard where TypeChecker already knows the type
+      // Sub-check 4: redundant-typeof — typeof guard where TypeChecker already knows the type
       if (
         ts.isBinaryExpression(node) &&
         (node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
@@ -182,7 +181,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 2: redundant-nullcheck — x !== undefined / x != null on non-nullable type
+      // Sub-check 5: redundant-nullcheck — x !== undefined / x != null on non-nullable type
       if (
         ts.isBinaryExpression(node) &&
         !ctx.isSubCheckDisabled("redundant-nullcheck")
