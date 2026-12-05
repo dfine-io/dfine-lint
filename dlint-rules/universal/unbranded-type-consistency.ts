@@ -1,7 +1,7 @@
 // Flags a plain string that drops a brand: a declaration fed only one brand, Map/Set keys, Record keys.
 // brand-erasure reads inflow program-wide and skips every target whose inflow it cannot see.
 import ts from "typescript";
-import { defineRule, hasDirective, isLibDeclaration, isProjectSourceFile, isWriteTarget, resolveSymbol, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, hasDirective, isLibDeclaration, isProjectSourceFile, isTypeReference, isWriteTarget, resolveSymbol, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 const CONTAINER_KEY_METHODS = new Set(["set", "get", "has", "add", "delete"]);
 
@@ -129,9 +129,8 @@ function getContainerKeyType(
   const sym = receiverType.getSymbol();
   if (!sym || !isLibDeclaration(sym)) return null;
   if (sym.name !== "Map" && sym.name !== "Set") return null;
-  if (!(receiverType.flags & ts.TypeFlags.Object)) return null;
-  if (!((receiverType as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference)) return null;
-  const typeArgs = checker.getTypeArguments(receiverType as ts.TypeReference);
+  if (!isTypeReference(receiverType)) return null;
+  const typeArgs = checker.getTypeArguments(receiverType);
   const keyType = typeArgs[0];
   if (!keyType) return null;
   return { keyType, name: sym.name };
@@ -150,8 +149,8 @@ export default defineRule({
       if (fileHasTarget || isTarget(n, rpc)) fileHasTarget = true;
       else ts.forEachChild(n, scan);
     };
-    scan(ctx.sourceFile);
-    const inflows = !fileHasTarget || ctx.isSubCheckDisabled("brand-erasure") ? undefined : collectInflows(ctx.program, ctx.checker);
+    if (!ctx.isSubCheckDisabled("brand-erasure")) scan(ctx.sourceFile);
+    const inflows = fileHasTarget ? collectInflows(ctx.program, ctx.checker) : undefined;
     ctx.walk((node) => {
       // --- Sub-check: brand-erasure — every observed value carries one brand, the annotation says string ---
       const flow = inflows?.get(node);

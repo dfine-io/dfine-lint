@@ -2,7 +2,7 @@
 // with non-nullable types, and unsafe type narrowing patterns.
 // Safety issues compile but can cause runtime null/undefined errors.
 import ts from "typescript";
-import { defineRule, isLibDeclaration, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isLibDeclaration, isTypeReference, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -180,11 +180,9 @@ function isAsyncVoidCallback(callback: ts.ArrowFunction | ts.FunctionExpression,
   const sig0 = sigs[0];
   if (!sig0) return false;
   const returnType = checker.getReturnTypeOfSignature(sig0);
-  if (!(returnType.flags & ts.TypeFlags.Object)) return false;
-  if (!((returnType as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference)) return false;
-  const typeRef = returnType as ts.TypeReference;
-  if (!typeRef.target.symbol || !isLibDeclaration(typeRef.target.symbol)) return false;
-  const typeArgs = checker.getTypeArguments(typeRef);
+  if (!isTypeReference(returnType)) return false;
+  if (!returnType.target.symbol || !isLibDeclaration(returnType.target.symbol)) return false;
+  const typeArgs = checker.getTypeArguments(returnType);
   const firstArg = typeArgs[0];
   return typeArgs.length === 1 && firstArg !== undefined && !!(firstArg.flags & ts.TypeFlags.Void);
 }

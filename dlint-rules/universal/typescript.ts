@@ -2,7 +2,7 @@
 // no non-null assertions (!), and proper use of discriminated unions.
 // Type safety at boundaries prevents error propagation through the codebase.
 import ts from "typescript";
-import { defineRule, implicitAnyReturnName, isBuiltinCollection, isStringType } from "@dfine-io-gmbh/dlint";
+import { defineRule, implicitAnyReturnName, isBuiltinCollection, isNullableType, isStringType } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -52,22 +52,13 @@ export default defineRule({
 
       // null-check: property access on nullable without guard (TypeChecker)
       if (!offNullCheck && ts.isPropertyAccessExpression(node) && !ts.isOptionalChain(node)) {
-        let type = ctx.checker.getTypeAtLocation(node.expression);
-        if (type.flags & ts.TypeFlags.TypeParameter) {
-          const constraint = ctx.checker.getBaseConstraintOfType(type);
-          if (constraint) type = constraint;
-        }
         if (
-          !(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) &&
-          type !== ctx.checker.getNonNullableType(type) &&
-          // Skip: inside if-guard or optional chain already handles this
+          isNullableType(ctx.checker.getTypeAtLocation(node.expression)) &&
+          // Skip: inside if-guard or ternary already handles this
           !ts.isIfStatement(node.parent) &&
           !ts.isConditionalExpression(node.parent)
         ) {
-          // Skip: parent chain already uses optional chaining
-          if (!ts.findAncestor(node.parent, ts.isOptionalChain)) {
-            ctx.reportAt(node, `Add null check for '${node.expression.getText(ctx.sourceFile).slice(0, 20)}' -- property access on nullable type`, { action: "add-null-guard", pattern: "Use expr?.property or add null guard", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" }, "null-check");
-          }
+          ctx.reportAt(node, `Add null check for '${node.expression.getText(ctx.sourceFile).slice(0, 20)}' -- property access on nullable type`, { action: "add-null-guard", pattern: "Use expr?.property or add null guard", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" }, "null-check");
         }
       }
 

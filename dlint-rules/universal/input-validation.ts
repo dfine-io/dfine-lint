@@ -6,6 +6,7 @@ import {
   defineRule,
   hasDirective,
   getExportedFunctions,
+  isTypeReference,
   resolveCallBody,
   resolveCallee,
 } from "@dfine-io-gmbh/dlint";
@@ -73,8 +74,8 @@ function isLeafSafe(type: ts.Type, checker: ts.TypeChecker): boolean {
   if (resolved.isUnion())
     return resolved.types.every((t) => isLeafSafe(t, checker));
   // Array<safe> is safe
-  if (checker.isArrayType(resolved)) {
-    const typeArgs = checker.getTypeArguments(resolved as ts.TypeReference);
+  if (checker.isArrayType(resolved) && isTypeReference(resolved)) {
+    const typeArgs = checker.getTypeArguments(resolved);
     return typeArgs.length > 0 && typeArgs.every((t) => isLeafSafe(t, checker));
   }
   return false;

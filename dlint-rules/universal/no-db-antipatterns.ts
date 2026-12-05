@@ -1,7 +1,7 @@
 // Prevents two Drizzle antipatterns: db.transaction() on the Neon HTTP driver, which has none,
 // and await db.* inside a loop (N+1), which one inArray() query replaces.
 import ts from "typescript";
-import { classOrInterfaceOf, defineRule, isInsideLoop, dbRootMethod, isTypeFromPackage } from "@dfine-io-gmbh/dlint";
+import { classOrInterfaceOf, defineRule, isInsideLoop, dbRootMethod, isTypeFromPackage, isTypeReference } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -16,8 +16,7 @@ const N1_BATCHABLE_METHODS: readonly string[] = ["select", "update", "delete"];
 // A drizzle database over NeonHttpQueryResultHKT: NeonHttpDatabase, its pre-0.30 alias, or an annotated PgDatabase
 function isNeonHttpDatabase(type: ts.Type, checker: ts.TypeChecker): boolean {
   if (type.isUnionOrIntersection()) return type.types.some((t) => isNeonHttpDatabase(t, checker));
-  const isReference = (type.flags & ts.TypeFlags.Object) !== 0 && ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0;
-  const args = isReference ? checker.getTypeArguments(type as ts.TypeReference) : [];
+  const args = isTypeReference(type) ? checker.getTypeArguments(type) : [];
   if (args.some((a) => a.getSymbol()?.name === "NeonHttpQueryResultHKT" && isTypeFromPackage(a, checker, "drizzle-orm"))) return true;
   const declared = classOrInterfaceOf(type);
   return !!declared && checker.getBaseTypes(declared).some((base) => isNeonHttpDatabase(base, checker));

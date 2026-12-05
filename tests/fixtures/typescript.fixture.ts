@@ -25,6 +25,9 @@ export const doubleAssert = u as any as number; // EXPECT: typescript // EXPECT:
 export const inferrable: number = num; // EXPECT: typescript
 
 export const nullAccess = maybe.v; // EXPECT: typescript
+// An optional chain guards its own links, never the access passed as its argument
+declare const sink: { take(n: number): void } | null;
+sink?.take(maybe.v); // EXPECT: typescript
 
 export const nonNull = maybe!.v; // EXPECT: typescript
 

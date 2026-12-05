@@ -3,7 +3,7 @@
 // redundant typeof, const to satisfies, in to discriminant, mutable to readonly,
 // inline union to named type alias, redundant null check. Precision at the source eliminates downstream guards.
 import ts from "typescript";
-import { defineRule, isFunctionNode, isLibDeclaration, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isFunctionNode, isLibDeclaration, isNullishValue, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -191,14 +191,11 @@ export default defineRule({
         const isEquality =
           op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
           op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
-        // `undefined` parses as an identifier, so its type decides, which also sees through a shadowing local
-        const isNullish =
-          node.right.kind === ts.SyntaxKind.NullKeyword ||
-          (ts.isIdentifier(node.right) && (ctx.checker.getTypeAtLocation(node.right).flags & ts.TypeFlags.Undefined) !== 0);
-        if (isEquality && ts.isIdentifier(node.left) && isNullish) {
-          const operandType = ctx.checker.getTypeAtLocation(node.left);
-          // Redundant only when null AND undefined are both unassignable to the operand.
-          // any/unknown accept null/undefined, so they self-exclude without a flag check.
+        if (isEquality && ts.isIdentifier(node.left) && isNullishValue(node.right, ctx.checker)) {
+          const leftType = ctx.checker.getTypeAtLocation(node.left);
+          // A type parameter answers through its constraint, and an unconstrained one may hold anything
+          const operandType = leftType.isTypeParameter() ? (leftType.getConstraint() ?? ctx.checker.getUnknownType()) : leftType;
+          // Redundant only when null AND undefined are both unassignable; any and unknown accept both
           const nullAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getNullType(), operandType);
           const undefinedAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getUndefinedType(), operandType);
           if (!nullAssignable && !undefinedAssignable) {

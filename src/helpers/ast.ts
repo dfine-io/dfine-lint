@@ -2,6 +2,7 @@ import ts from "typescript";
 import { basename, dirname } from "node:path";
 import { TS_LIB_DIR } from "../core/constants.js";
 import { createNodeCache } from "./node-cache.js";
+import { isTypeReference } from "./type-predicates.js";
 
 // === Semantic Utility Functions (Compiler API) ===
 
@@ -213,9 +214,7 @@ function inheritedToStrings(checker: ts.TypeChecker): ReadonlySet<ts.Symbol> {
 
 /** The class or interface a type instantiates: a generic instance (a TypeReference) reads its target */
 export function classOrInterfaceOf(type: ts.Type): ts.InterfaceType | undefined {
-  // TypeFlags.Object proves an ObjectType and ObjectFlags.Reference a TypeReference; ts.Type has no public predicate
-  const isReference = (type.flags & ts.TypeFlags.Object) !== 0 && ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0;
-  const declared = isReference ? (type as ts.TypeReference).target : type;
+  const declared = isTypeReference(type) ? type.target : type;
   return declared.isClassOrInterface() ? declared : undefined;
 }
 

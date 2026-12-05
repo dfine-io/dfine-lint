@@ -4,7 +4,7 @@
 // inherently defensive act, so it is always a validation boundary regardless of the static type.
 // Zod identity: parse and catch resolve to methods zod declares, under any alias or wrapper type.
 import ts from "typescript";
-import { defineRule, isAssignableTo, hasDirective, resolveCallee } from "@dfine-io-gmbh/dlint";
+import { defineRule, isAssignableTo, hasDirective, isTypeReference, resolveCallee } from "@dfine-io-gmbh/dlint";
 
 const WIDELY_TYPED_FLAGS =
   ts.TypeFlags.String |
@@ -35,8 +35,8 @@ function typeContainsWidelyTyped(type: ts.Type, checker: ts.TypeChecker, seen: S
     return type.types.some((t) => typeContainsWidelyTyped(t, checker, seen));
   }
   // Type references (Array<T>, Record<K,V>, etc.) — scan type arguments
-  if ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) {
-    const typeArgs = checker.getTypeArguments(type as ts.TypeReference);
+  if (isTypeReference(type)) {
+    const typeArgs = checker.getTypeArguments(type);
     if (typeArgs.some((t) => typeContainsWidelyTyped(t, checker, seen))) return true;
   }
   // Record/index signatures — any value type that is widely-typed counts

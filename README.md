@@ -347,6 +347,8 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `isTypeFromPackage`         | Is the type (or a member or base) declared in that package?  |
 | `extendsLibType`            | Is the type a lib type such as `Error`, or derived from one? |
 | `classOrInterfaceOf`        | The class or interface a (generic) type instantiates         |
+| `isTypeReference`           | Generic instance like `Promise<T>`, for `getTypeArguments`?  |
+| `isNullishValue`            | Expression always `null` or `undefined`, `void 0` included?  |
 | `isInConditionalBranch`     | Inside an `if`/`else` or ternary branch, not the condition?  |
 | `functionComplexity`        | Nesting depth and cyclomatic complexity of one function      |
 | `isFunctionNode`            | Function, arrow or method, no accessor or constructor?       |

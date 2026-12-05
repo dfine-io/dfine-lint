@@ -2,7 +2,7 @@
 // excessive chaining, and overly long expressions.
 // Complex syntax makes code harder to read, debug, and maintain.
 import ts from "typescript";
-import { defineRule, extendsLibType, isLibDeclaration, isStringType, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, extendsLibType, isLibDeclaration, isNullishValue, isStringType, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -77,8 +77,7 @@ export default defineRule({
           resolveCallee(node, ctx.checker)?.lib) {
         const firstArg = node.arguments[0];
         if (!firstArg) return;
-        if (firstArg.kind === ts.SyntaxKind.NullKeyword || firstArg.kind === ts.SyntaxKind.UndefinedKeyword ||
-            (ts.isIdentifier(firstArg) && ctx.checker.getTypeAtLocation(firstArg).flags & ts.TypeFlags.Undefined)) {
+        if (isNullishValue(firstArg, ctx.checker)) {
           ctx.reportAt(node, "Use spread instead of .apply()", {
             action: "use-spread", pattern: "Use spread fn(...args) instead of fn.apply(null, args)",
             reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax",

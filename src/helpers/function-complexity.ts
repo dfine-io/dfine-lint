@@ -49,8 +49,8 @@ export function functionComplexity(root: ts.Node): FunctionComplexity {
   let maxDepth = 0;
   let complexity = 1;
   function walk(n: ts.Node, depth: number): void {
-    // Every nested function form counts on its own, getters and constructors too
-    if (ts.isFunctionLike(n) && n !== root) return;
+    // Every nested function form counts on its own, getters and constructors too; the walk starts below root
+    if (ts.isFunctionLike(n)) return;
     if (isBranch(n)) complexity++;
     if (
       ts.isBinaryExpression(n) &&

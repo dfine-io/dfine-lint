@@ -22,6 +22,7 @@ export const idPlus = id + 1; // EXPECT: syntax
 
 export function useApply(fn: (...a: number[]) => void, args: number[]) {
   fn.apply(null, args); // EXPECT: syntax
+  fn.apply(void 0, args); // EXPECT: syntax
 }
 
 // prefer-rest-params: the built-in arguments object

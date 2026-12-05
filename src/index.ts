@@ -57,6 +57,7 @@ export {
   implicitAnyReturnName,
 } from "./helpers/ast.js";
 export { functionComplexity, isFunctionNode } from "./helpers/function-complexity.js";
+export { isNullishValue, isTypeReference } from "./helpers/type-predicates.js";
 export {
   dbRootMethod,
   isDbCall,

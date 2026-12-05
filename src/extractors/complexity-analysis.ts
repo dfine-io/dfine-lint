@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { defineExtractor } from "../helpers/define-extractor.js";
-import { functionComplexity, isBranch } from "../helpers/function-complexity.js";
+import { functionComplexity, isBranch, isFunctionNode } from "../helpers/function-complexity.js";
 import { getExportedFunctions } from "../core/program.js";
 import type { ExportedFunction } from "../core/program.js";
 import type { ComplexityMetrics } from "../types.js";
@@ -19,9 +19,7 @@ function analyzeFunction(
       cognitiveComplexity += depth + 1;
       if (depth + 1 > maxNestingDepth) maxNestingDepth = depth + 1;
     }
-    const isNestedFn = (ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) ||
-      ts.isFunctionExpression(n)) && n !== node;
-    if (isNestedFn) helperFunctionCount++;
+    if (isFunctionNode(n) && n !== node) helperFunctionCount++;
     ts.forEachChild(n, (child) => walk(child, isBranch(n) ? depth + 1 : depth));
   }
   walk(node, 0);

@@ -97,6 +97,8 @@ export default defineRule({
 | `isTypeFromPackage(type, checker, "zod")` | the type, its alias, a union or intersection member or a base class comes from that package |
 | `extendsLibType(type, checker, ["Error"])` | the type is or derives from one of those lib types (`class E<T> extends TypeError`) |
 | `classOrInterfaceOf(type)` | the class or interface a type instantiates (`Box<string>` reads `Box`), for `checker.getBaseTypes` |
+| `isTypeReference(type)` | a generic instance such as `Promise<T>` or `T[]`, narrowed to `ts.TypeReference` for `checker.getTypeArguments` |
+| `isNullishValue(expr, checker)` | the expression is always `null` or `undefined`: the keyword, `undefined`, `void 0` or a value typed exactly so |
 | `isProjectSourceFile(sourceFile)` | no `.d.ts` and not in an installed package - a symlinked workspace package counts |
 | `isNodeModulesDeclaration(symbol)` | declared in `node_modules` |
 | `isNullableType(type)` | includes `null` or `undefined`; a type parameter answers through its constraint |

@@ -18,6 +18,11 @@ export const redundantTypeof = typeof s === "string"; // EXPECT: type-precision
 
 export const redundantNull = n !== null; // EXPECT: type-precision
 export const redundantUndefined = n !== undefined; // EXPECT: type-precision
+export const redundantVoid = n !== void 0; // EXPECT: type-precision
+// NEGATIVE: an unconstrained type parameter may be undefined
+export function guardsGeneric<T>(x: T): boolean {
+  return x !== undefined;
+}
 
 export const cfg: Cfg = { x: 1, y: 2 }; // EXPECT: type-precision
 
