@@ -35,7 +35,7 @@ function isRouteGroup(segment: string): boolean {
 // app/foo/[id]/... -> "foo"
 // app/bar/[slug]/... -> "bar"
 // Everything under the same top-level segment is the same route — no intra-route checks
-function getTopLevelRoute(segments: string[], appDir: string): string | null {
+function getTopLevelRoute(segments: readonly string[], appDir: string): string | null {
   if (segments[0] !== appDir || segments.length < 2) return null;
   return segments[1] ?? null;
 }

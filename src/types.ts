@@ -8,20 +8,20 @@ type OutputFormat = "table" | "json" | "compact" | "html";
 export type GapSeverity = "critical" | "high" | "medium" | "low";
 type DeclarationKind = "enum" | "interface" | "type-alias" | "constant" | "function";
 
-export interface TextChange {
+export type TextChange = {
   readonly start: number;
   readonly length: number;
   readonly newText: string;
-}
+};
 
-export interface Advisory {
+export type Advisory = {
   action: string;
   pattern: string;
   reference?: string;
   fix?: TextChange | readonly TextChange[];
-}
+};
 
-export interface Diagnostic {
+export type Diagnostic = {
   rule: string;
   severity: Severity;
   file: string;
@@ -31,12 +31,12 @@ export interface Diagnostic {
   advisory?: Advisory;
   /** The sub-check that found it; its `ruleId:subCheckId` settings then decide the severity */
   subCheck?: string;
-}
+};
 
 /** Map of absolute file path -> set of exported names referenced from other files */
 export type ReferenceIndex = ReadonlyMap<string, ReadonlySet<string>>;
 
-export interface RuleContext {
+export type RuleContext = {
   program: ts.Program;
   checker: ts.TypeChecker;
   referenceIndex: ReferenceIndex;
@@ -51,27 +51,27 @@ export interface RuleContext {
   /** Raw, unchecked `ruleOptions[ruleId]` values; read them through `ruleOption`, which checks each value's shape */
   options: Record<string, unknown>;
   ruleOption: OptionReader;
-}
+};
 
 export type RuleCategory = "security" | "performance" | "quality" | "architecture";
 
-export interface RuleMeta {
+export type RuleMeta = {
   severity?: Severity;
   category: RuleCategory;
   description: string;
   /** Number of sub-checks in this rule. Defaults to 1 for standalone rules. */
   subChecks?: number;
-}
+};
 
-export interface RuleDefinition {
+export type RuleDefinition = {
   id: string;
   meta: RuleMeta;
   severity: Severity;
   nodeTypes: ts.SyntaxKind[];
   check: (context: RuleContext) => void;
-}
+};
 
-export interface EnhancedRuleContext extends RuleContext {
+export type EnhancedRuleContext = RuleContext & {
   walk: (callback: (node: ts.Node) => void) => void;
   /** Report at a node; pass the sub-check id so its `ruleId:subCheckId` settings decide the severity */
   reportAt: (node: ts.Node, message: string, advisory?: Advisory, subCheck?: string) => void;
@@ -79,16 +79,16 @@ export interface EnhancedRuleContext extends RuleContext {
   insertBefore: (node: ts.Node, text: string) => TextChange;
   insertAfter: (node: ts.Node, text: string) => TextChange;
   deleteNode: (node: ts.Node) => TextChange;
-}
+};
 
-export interface DefineRuleOptions {
+export type DefineRuleOptions = {
   meta: RuleMeta;
   /** SyntaxKind(s) this rule cares about. Empty = visit all nodes (universal). */
   nodeTypes?: ts.SyntaxKind[];
   check: (ctx: EnhancedRuleContext) => void;
-}
+};
 
-export interface LintResult {
+export type LintResult = {
   diagnostics: Diagnostic[];
   fileCount: number;
   ruleCount: number;
@@ -102,22 +102,22 @@ export interface LintResult {
   skippedRules?: SkippedRule[];
   /** Present with --benchmark: duration per phase and per rule */
   timings?: LintTimings;
-}
+};
 
 /** Run time per phase and per rule, slowest rule first; `types` is the checker work --benchmark does up front */
-export interface LintTimings {
+export type LintTimings = {
   phases: { files: number; program: number; types: number; references: number; rules: number; /** @deprecated always 0 since dlint writes no build info; removed in 2.0 */ cache: number };
   rules: { ruleId: string; ms: number }[];
-}
+};
 
-export interface SkippedRule {
+export type SkippedRule = {
   /** Rule file that could not be loaded, e.g. "my-rule.ts". */
   file: string;
   /** Why it was skipped, e.g. "missing meta.description". */
   reason: string;
-}
+};
 
-export interface CliOptions {
+export type CliOptions = {
   path: string;
   /** Explicit config file (--config); when set, config-relative paths resolve from its directory. */
   configPath?: string;
@@ -135,25 +135,25 @@ export interface CliOptions {
   extract: boolean;
   /** --list-rules: emit the loaded rule set as JSON (id + description), no linting. */
   listRules: boolean;
-}
+};
 
-export interface RuleOverride {
+export type RuleOverride = {
   ruleId: string;
   severity: Severity | "off";
   /** Path substrings: the override applies to files whose project-relative path contains one. If omitted, globally. */
   files?: string[];
-}
+};
 
-export interface RuleGroup {
+export type RuleGroup = {
   /** Group id; a user entry with the same id overrides the built-in group's severity. */
   id: string;
   /** Severity applied to every member, a sub-check member included. "off" disables the member. */
   severity: Severity | "off";
   /** Member ids, a rule id or "ruleId:subCheckId"; optional for an entry that only re-sets a built-in severity. */
   rules?: string[];
-}
+};
 
-export interface DlintConfig {
+export type DlintConfig = {
   /** Load the package's bundled universal rules. Defaults to true. */
   bundledRules?: boolean;
   /** Project-specific rules dir; additive, overrides a bundled rule with the same id. */
@@ -181,15 +181,15 @@ export interface DlintConfig {
   tags?: string[];
   /** File-level directive string that gates tag extraction (e.g. "use server", "use strict"). */
   directive?: string;
-}
+};
 
-export interface TypeDeclarationMember {
+export type TypeDeclarationMember = {
   name: string;
   type: string;
   value?: string;
-}
+};
 
-export interface TypeDeclaration {
+export type TypeDeclaration = {
   kind: DeclarationKind;
   name: string;
   filePath: string;
@@ -198,25 +198,25 @@ export interface TypeDeclaration {
   members: readonly TypeDeclarationMember[];
   /** Return type string — only for kind: function */
   returnType?: string;
-}
+};
 
-export interface ExtractorContext {
+export type ExtractorContext = {
   program: ts.Program;
   checker: ts.TypeChecker;
   sourceFile: ts.SourceFile;
   tags: readonly string[];
   directive: string;
-}
+};
 
-export interface ExtractorDefinition {
+export type ExtractorDefinition = {
   id: string;
   name: string;
   extract: (ctx: ExtractorContext) => unknown[];
   /** Opaque at collection level — typed via defineExtractor<T> at authoring level */
   dashboard?: unknown;
-}
+};
 
-export interface FunctionConsumption {
+export type FunctionConsumption = {
   name: string;
   filePath: string;
   line: number;
@@ -224,39 +224,39 @@ export interface FunctionConsumption {
   dbTables: readonly string[];
   bodyHash: string;
   tokenCount: number;
-}
+};
 
-export interface DuplicationCandidate {
+export type DuplicationCandidate = {
   funcA: { name: string; file: string; line: number };
   funcB: { name: string; file: string; line: number };
   score: number;
   sharedCalls: readonly string[];
   sharedTables: readonly string[];
   hashMatch: boolean;
-}
+};
 
-export interface DeadExport {
+export type DeadExport = {
   name: string;
   file: string;
   line: number;
   tokenCount: number;
-}
+};
 
-export interface FunctionTag {
+export type FunctionTag = {
   functionName: string;
   filePath: string;
   tags: readonly string[];
   returnType: string;
   callsExports: readonly string[];
-}
+};
 
-export interface ExtractResult {
+export type ExtractResult = {
   extractors: Record<string, { items: readonly unknown[]; count: number }>;
   fileCount: number;
   durationMs: number;
-}
+};
 
-export interface ComplexityMetrics {
+export type ComplexityMetrics = {
   functionName: string;
   filePath: string;
   lineStart: number;
@@ -267,33 +267,33 @@ export interface ComplexityMetrics {
   parameterCount: number;
   helperFunctionCount: number;
   branchCount: number;
-}
+};
 
-export interface ScoreDefinition<T = unknown> {
+export type ScoreDefinition<T = unknown> = {
   label: string;
   count: (items: readonly T[]) => number;
   total: (items: readonly T[]) => number;
   source: string;
-}
+};
 
-export interface GapDefinition<T = unknown> {
+export type GapDefinition<T = unknown> = {
   condition: (item: T) => boolean;
   severity: GapSeverity;
   issue: string | ((item: T) => string);
   fixHint: string;
-}
+};
 
-export interface NodeViewConfig<T = unknown> {
+export type NodeViewConfig<T = unknown> = {
   label: (item: T) => string;
   group: (item: T) => string;
   color: (item: T) => string;
   badges: (item: T) => readonly { text: string; type: string }[];
   detail: (item: T) => Record<string, string>;
   filePath: (item: T) => string;
-}
+};
 
-export interface DashboardAdapter<T = unknown> {
+export type DashboardAdapter<T = unknown> = {
   scores?: readonly ScoreDefinition<T>[];
   gaps?: readonly GapDefinition<T>[];
   nodeView?: NodeViewConfig<T>;
-}
+};

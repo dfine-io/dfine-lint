@@ -10,10 +10,10 @@ import { defineRule, isProjectSourceFile } from "@dfine-io-gmbh/dlint";
 const CONSTANTS_DIR = "/constants/";
 // ===========================================================================
 
-interface CentralConstant {
+type CentralConstant = {
   readonly name: string;
   readonly relativePath: string;
-}
+};
 
 const centralConstantsCache = new WeakMap<
   ts.Program,
