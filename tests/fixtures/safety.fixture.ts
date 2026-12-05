@@ -104,3 +104,5 @@ export function nestedAwait(run: (task: () => Promise<number>) => number) {
 }
 export const okRadix = parseInt("10", 10);
 export const okMap = arr.map((x) => x + 1);
+// A return inside a nested object method is the method's own, not the callback's
+export const methodReturnOnly = arr.map((x) => { const o = { get() { return x; } }; o.get(); }); // EXPECT: safety

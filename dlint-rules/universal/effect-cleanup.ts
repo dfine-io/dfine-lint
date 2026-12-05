@@ -74,8 +74,8 @@ function getCleanupCalls(callback: ts.ArrowFunction | ts.FunctionExpression, cle
     if (ts.isReturnStatement(node) && node.expression) {
       found.push(...findCalls(node.expression, cleanupNames, checker, true));
     }
-    // Don't descend into nested functions
-    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) return;
+    // Don't descend into nested functions, object methods and accessors included
+    if (ts.isFunctionLike(node)) return;
     ts.forEachChild(node, scanForReturns);
   }
   scanForReturns(callback.body);

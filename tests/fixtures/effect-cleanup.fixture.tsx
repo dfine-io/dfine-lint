@@ -15,6 +15,15 @@ export function Bad2() {
   }, []);
 }
 
+// POSITIVE: a cleanup returned by a nested object method is no cleanup of the effect
+export function Bad3() {
+  useEffect(() => { // EXPECT: effect-cleanup
+    window.addEventListener("resize", () => undefined);
+    const api = { stop() { return window.removeEventListener("resize", () => undefined); } };
+    void api;
+  }, []);
+}
+
 // NEGATIVE: addEventListener WITH matching cleanup in return
 export function Good1() {
   useEffect(() => {

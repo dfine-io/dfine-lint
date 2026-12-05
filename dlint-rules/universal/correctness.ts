@@ -148,7 +148,8 @@ export default defineRule({
           const scan = (n: ts.Node): void => {
             if (throws) return;
             if (ts.isThrowStatement(n)) { throws = true; return; }
-            if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) return;
+            // A nested function form throws later, object methods and accessors too
+            if (ts.isFunctionLike(n)) return;
             ts.forEachChild(n, scan);
           };
           scan(clause.block);
@@ -159,8 +160,7 @@ export default defineRule({
             if (ts.isAwaitExpression(n)) {
               ctx.reportAt(n, "Move await out of finally block -- can mask thrown errors", { action: "move-await", pattern: "Move await outside finally block" });
             }
-            if (!ts.isArrowFunction(n) && !ts.isFunctionExpression(n) && !ts.isFunctionDeclaration(n))
-              ts.forEachChild(n, findAwait);
+            if (!ts.isFunctionLike(n)) ts.forEachChild(n, findAwait);
           }
           findAwait(node.finallyBlock);
         }
@@ -169,7 +169,8 @@ export default defineRule({
       // no-setter-return
       if (ts.isSetAccessor(node) && node.body) {
         function findReturn(n: ts.Node): void {
-          if (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) return;
+          // A return of a nested function form is its own, never the setter's
+          if (ts.isFunctionLike(n)) return;
           if (ts.isReturnStatement(n) && n.expression) {
             ctx.reportAt(n, "Setter return value is ignored — remove return value", { action: "fix-setter", pattern: "Remove return value from setter" });
           }

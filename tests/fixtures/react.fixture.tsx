@@ -48,6 +48,17 @@ export function Reset({ id }: { id: string }) {
   return facts;
 }
 
+// NEGATIVE: a setter inside a nested object method runs later, not in the effect
+export function Deferred({ id }: { id: string }) {
+  const [facts, setFacts] = useState({ seen: false });
+  useEffect(() => {
+    const api = { mark() { setFacts({ seen: true }); } };
+    window.addEventListener("focus", api.mark);
+    return () => window.removeEventListener("focus", api.mark);
+  }, [id]);
+  return facts;
+}
+
 // NEGATIVE: a setter behind an early return or inside an if branch is guarded by that condition
 export function Guarded({ id, open }: { id: string; open: boolean }) {
   const [facts, setFacts] = useState({ seen: false });

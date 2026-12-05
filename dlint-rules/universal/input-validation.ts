@@ -44,19 +44,17 @@ function isLibraryType(type: ts.Type): boolean {
   return sym.declarations.every((d) => d.getSourceFile().isDeclarationFile);
 }
 
-function isSafeType(type: ts.Type): boolean {
-  if (type.flags & PRIMITIVE_FLAGS) return true;
-  if (isBrandedType(type)) return true;
-  if (isLibraryType(type)) return true;
-  return false;
+// The types a generic lib type carries: Line in Array<Line>, string and Line in Record<string, Line>
+function typeArgumentsOf(type: ts.Type, checker: ts.TypeChecker): readonly ts.Type[] {
+  return isTypeReference(type) ? checker.getTypeArguments(type) : (type.aliasTypeArguments ?? []);
 }
 
-// Check if an object type's properties are all safe (branded, primitive, library)
+// Check if an object type's properties are all safe (branded, primitive, library); a lib container's members are no fields
 function isObjectWithSafeProperties(
   type: ts.Type,
   checker: ts.TypeChecker,
 ): boolean {
-  if (!(type.flags & ts.TypeFlags.Object)) return false;
+  if (!(type.flags & ts.TypeFlags.Object) || (isTypeReference(type) && isLibraryType(type))) return false;
   const props = type.getProperties();
   if (props.length === 0) return true;
   return props.every((prop) => {
@@ -65,19 +63,18 @@ function isObjectWithSafeProperties(
   });
 }
 
-// Recursively check if a type is safe — primitives, branded, library, or objects of safe fields
-function isLeafSafe(type: ts.Type, checker: ts.TypeChecker): boolean {
+// Recursively check if a type is safe: primitive, branded, or a lib type whose type arguments are safe
+function isLeafSafe(type: ts.Type, checker: ts.TypeChecker, seen: Set<ts.Type> = new Set()): boolean {
+  // A recursive alias (Json = string | Json[]) is safe when its other members are
+  if (seen.has(type)) return true;
+  seen.add(type);
   const resolved = checker.getNonNullableType(type);
   if (resolved.flags & PRIMITIVE_FLAGS) return true;
   if (isBrandedType(resolved)) return true;
-  if (isLibraryType(resolved)) return true;
+  // Array<Line> carries the caller's data, Array<string> and Headers do not
+  if (isLibraryType(resolved)) return typeArgumentsOf(resolved, checker).every((t) => isLeafSafe(t, checker, seen));
   if (resolved.isUnion())
-    return resolved.types.every((t) => isLeafSafe(t, checker));
-  // Array<safe> is safe
-  if (checker.isArrayType(resolved) && isTypeReference(resolved)) {
-    const typeArgs = checker.getTypeArguments(resolved);
-    return typeArgs.length > 0 && typeArgs.every((t) => isLeafSafe(t, checker));
-  }
+    return resolved.types.every((t) => isLeafSafe(t, checker, seen));
   return false;
 }
 
@@ -88,11 +85,11 @@ function hasUserConstructibleParam(
 ): boolean {
   return params.some((p) => {
     const type = checker.getTypeAtLocation(p);
-    if (isSafeType(type)) return false;
+    if (isLeafSafe(type, checker)) return false;
     if (isObjectWithSafeProperties(type, checker)) return false;
     if (type.isUnion()) {
       return type.types.some((t) => {
-        if (isSafeType(t)) return false;
+        if (isLeafSafe(t, checker)) return false;
         if (isObjectWithSafeProperties(t, checker)) return false;
         return true;
       });

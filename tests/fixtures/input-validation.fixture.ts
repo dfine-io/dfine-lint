@@ -19,6 +19,29 @@ export async function createOk(input: Nested) {
   return result.data.meta.tag;
 }
 
+type Line = { sku: string; qty: number };
+
+// POSITIVE: an array of objects carries the caller's data
+export async function saveLines(lines: Line[]) { // EXPECT: input-validation
+  return lines.length;
+}
+
+// POSITIVE: an array of objects nested in the param
+export async function saveOrder(order: { id: string; lines: Line[] }) { // EXPECT: input-validation
+  return order.id;
+}
+
+// POSITIVE: a lib mapped type over a nested shape is that shape
+export async function patch(input: Partial<Nested>) { // EXPECT: input-validation
+  return input.meta?.tag;
+}
+
+// NEGATIVE: arrays and records of primitives, and a recursive alias of them
+type Json = string | number | boolean | null | Json[];
+export async function tagAll(ids: string[], labels: { names: Record<string, string> }, value: Json) {
+  return [ids.length, labels.names, value];
+}
+
 // NEGATIVE: primitive param (not user-constructible)
 export async function byId(id: string) {
   return id;

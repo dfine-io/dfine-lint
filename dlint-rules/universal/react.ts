@@ -61,14 +61,10 @@ function isSafeSetStateArg(arg: ts.Expression): boolean {
     || arg.kind === ts.SyntaxKind.NullKeyword;
 }
 
-// Check if node is inside a nested closure (arrow/function) relative to the callback boundary
+// Check if node is inside a nested function form (an object method or accessor too) below the callback boundary
 function isInsideNestedClosure(node: ts.Node, boundary: ts.Node): boolean {
-  let parent: ts.Node | undefined = node.parent;
-  while (parent && parent !== boundary) {
-    if (ts.isArrowFunction(parent) || ts.isFunctionExpression(parent)) return true;
-    parent = parent.parent;
-  }
-  return false;
+  const found = ts.findAncestor(node.parent, (n) => (n === boundary ? "quit" : ts.isFunctionLike(n)));
+  return found !== undefined;
 }
 
 // Check if setState call is guarded (safe constant arg or arg references dependency symbols)

@@ -2,7 +2,7 @@
 // with non-nullable types, and unsafe type narrowing patterns.
 // Safety issues compile but can cause runtime null/undefined errors.
 import ts from "typescript";
-import { defineRule, isLibDeclaration, isTypeReference, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isNullableType, isWriteTarget, resolveCallee, unwrapPromiseType, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -76,14 +76,7 @@ export default defineRule({
         };
         const checkSide = (n: ts.Node): void => {
           if (!isUnsafeOptionalChain(n)) return;
-          const sideType = ctx.checker.getTypeAtLocation(n);
-          if (sideType.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) {
-            ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
-              action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
-            });
-            return;
-          }
-          if (sideType.isUnion() && sideType.types.some(t => t.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null))) {
+          if (isNullableType(ctx.checker.getTypeAtLocation(n))) {
             ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
               action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
             });
@@ -179,12 +172,8 @@ function isAsyncVoidCallback(callback: ts.ArrowFunction | ts.FunctionExpression,
   const sigs = checker.getTypeAtLocation(callback).getCallSignatures();
   const sig0 = sigs[0];
   if (!sig0) return false;
-  const returnType = checker.getReturnTypeOfSignature(sig0);
-  if (!isTypeReference(returnType)) return false;
-  if (!returnType.target.symbol || !isLibDeclaration(returnType.target.symbol)) return false;
-  const typeArgs = checker.getTypeArguments(returnType);
-  const firstArg = typeArgs[0];
-  return typeArgs.length === 1 && firstArg !== undefined && !!(firstArg.flags & ts.TypeFlags.Void);
+  // An async function always returns the lib Promise, so its awaited type is the declared result
+  return (unwrapPromiseType(checker.getReturnTypeOfSignature(sig0), checker).flags & ts.TypeFlags.Void) !== 0;
 }
 
 function hasNestedReturn(block: ts.Block): boolean {
@@ -192,7 +181,8 @@ function hasNestedReturn(block: ts.Block): boolean {
   function walk(n: ts.Node): void {
     if (found) return;
     if (ts.isReturnStatement(n)) { found = true; return; }
-    if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) return;
+    // A nested function form returns for itself, object methods and accessors too
+    if (ts.isFunctionLike(n)) return;
     ts.forEachChild(n, walk);
   }
   ts.forEachChild(block, walk);
