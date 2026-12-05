@@ -17,12 +17,9 @@ export function extract(
   const results: Record<string, { items: unknown[]; count: number }> = {};
 
   for (const extractor of extractors) {
-    const items: unknown[] = [];
-    for (const sourceFile of sourceFiles) {
-      const ctx = { program, checker, sourceFile, tags: config.tags ?? [], directive: config.directive ?? "" };
-      // A loop, not a spread: a spread passes every item as an argument and a large result exceeds the call limit
-      for (const item of extractor.extract(ctx)) items.push(item);
-    }
+    const items = sourceFiles.flatMap((sourceFile) =>
+      extractor.extract({ program, checker, sourceFile, tags: config.tags ?? [], directive: config.directive ?? "" }),
+    );
     results[extractor.id] = { items, count: items.length };
   }
 

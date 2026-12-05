@@ -6,6 +6,7 @@ import {
   defineRule,
   getExportedFunctions,
   isProjectSourceFile,
+  sharesReceiverTypes,
   tokenizeFile,
   tokenBagSimilarity,
   type TokenizedBlock,
@@ -24,22 +25,21 @@ const MIN_LENGTH_RATIO = 0.4;
 const MIN_ROUTE_DISTANCE = 2;
 // ===========================================================================
 
-interface FnEntry {
+type FnEntry = {
   file: string;
   name: string;
   paramTypes: ts.Type[];
   returnType: ts.Type;
-  tokens: string[];
-  stmtCount: number;
-}
+  block: TokenizedBlock;
+};
 
-interface SemanticPair {
+type SemanticPair = {
   aFile: string;
   aName: string;
   bFile: string;
   bName: string;
   similarity: number;
-}
+};
 
 function areDifferentRoutes(fileA: string, fileB: string, minRouteDistance: number): boolean {
   const dirA = fileA.split("/").slice(0, -1);
@@ -100,20 +100,20 @@ function buildSemanticMap(
     for (const block of blocks) blockMap.set(block.name, block);
 
     for (const fn of getExportedFunctions(sf, checker)) {
+      // The block lookup is a map read, so a function under minStatements skips the type queries
+      const block = blockMap.get(fn.name.text);
+      if (!block || block.stmtCount < minStatements) continue;
       const sym = checker.getSymbolAtLocation(fn.name);
       if (!sym) continue;
       const callSigs = checker.getTypeOfSymbol(sym).getCallSignatures();
       const sig = callSigs[0];
       if (!sig || sig.parameters.length < minParams) continue;
-      const block = blockMap.get(fn.name.text);
-      if (!block || block.stmtCount < minStatements) continue;
       entries.push({
         file: sf.fileName,
         name: fn.name.text,
         paramTypes: sig.parameters.map(p => checker.getTypeOfSymbol(p)),
         returnType: checker.getReturnTypeOfSignature(sig),
-        tokens: block.tokens,
-        stmtCount: block.stmtCount,
+        block,
       });
     }
   }
@@ -125,18 +125,24 @@ function buildSemanticMap(
       const b = entries[j];
       if (!a || !b) continue;
       if (a.file === b.file) continue;
-      const shorter = Math.min(a.tokens.length, b.tokens.length);
-      const longer = Math.max(a.tokens.length, b.tokens.length);
+      const shorter = Math.min(a.block.tokens.length, b.block.tokens.length);
+      const longer = Math.max(a.block.tokens.length, b.block.tokens.length);
       if (shorter / longer < minLengthRatio) continue;
       // Multiset Jaccard never exceeds (shorter-1)/(longer-1) bigrams: pairs below the threshold skip the signature check
       if ((shorter - 1) / (longer - 1) < minSemanticSimilarity) continue;
       // The route test splits both paths, so it runs only on the pairs both numeric bounds keep
       if (areDifferentRoutes(a.file, b.file, minRouteDistance)) continue;
-      if (!signaturesMatch(a, b, checker)) continue;
-      // The same measure as syntactic-clone; above the threshold syntactic-clone owns the pair if both have 10+ statements
-      const sim = tokenBagSimilarity(a.tokens, b.tokens);
+      // The same measure as syntactic-clone, read from cached bigram counts, so it runs before the signature check
+      const sim = tokenBagSimilarity(a.block.tokens, b.block.tokens);
       if (sim < minSemanticSimilarity) continue;
-      if (sim >= minSyntacticThreshold && Math.min(a.stmtCount, b.stmtCount) >= minSyntacticStatements) continue;
+      // syntactic-clone reports a pair at its threshold with both blocks at 10+ statements on a shared receiver type
+      if (
+        sim >= minSyntacticThreshold &&
+        Math.min(a.block.stmtCount, b.block.stmtCount) >= minSyntacticStatements &&
+        sharesReceiverTypes(a.block.node, b.block.node, checker)
+      )
+        continue;
+      if (!signaturesMatch(a, b, checker)) continue;
       pairs.push({ aFile: a.file, aName: a.name, bFile: b.file, bName: b.name, similarity: sim });
     }
   }

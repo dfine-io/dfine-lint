@@ -1,4 +1,4 @@
-// semantic-clone — type-equivalent signature + 0.80-0.92 body similarity across files.
+// semantic-clone — type-equivalent signature + 80%+ body similarity across files, minus the pairs syntactic-clone reports.
 // The counterparts live in semantic-clone.helper.ts; tests/dlint.config.ts sets minParams 0 so the
 // zero-parameter pair reaches the signature check. The rule reports at the file's first statement (@4).
 export function transform(x: number): number {
@@ -37,6 +37,35 @@ export function joinTags(tags: string[]): string { // EXPECT: semantic-clone@4
   const unique = [...new Set(kept)];
   const sorted = unique.sort();
   return sorted.join(", ");
+}
+
+// POSITIVE: an identical twin of 10+ statements on another receiver type; syntactic-clone drops it, so semantic-clone keeps it
+type OrderStore = { read(id: number): number };
+export function sumOrders(store: OrderStore): number { // EXPECT: semantic-clone@4
+  const a = store.read(1);
+  const b = store.read(2);
+  const c = store.read(3);
+  const d = store.read(4);
+  const e = store.read(5);
+  const f = a + b;
+  const g = c + d;
+  const h = f + g + e;
+  const i = h * 2;
+  return i - 1;
+}
+
+// NEGATIVE: the same kind of twin on a shared receiver type (Map) is syntactic-clone's pair
+export function tallyOrders(counts: Map<string, number>): number {
+  const a = counts.get("a") ?? 0;
+  const b = counts.get("b") ?? 0;
+  const c = counts.get("c") ?? 0;
+  const d = counts.get("d") ?? 0;
+  const e = counts.get("e") ?? 0;
+  const f = a + b;
+  const g = c + d;
+  const h = f + g + e;
+  const i = h * 2;
+  return i - 1;
 }
 
 // POSITIVE: zero parameters pair; the repeats put it at 90% (a set says 100%, which syntactic-clone

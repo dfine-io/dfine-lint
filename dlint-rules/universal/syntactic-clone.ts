@@ -6,6 +6,7 @@ import ts from "typescript";
 import {
   defineRule,
   isProjectSourceFile,
+  sharesReceiverTypes,
   tokenizeFile,
   tokenBagSimilarity,
   type TokenizedBlock,
@@ -22,11 +23,11 @@ const MIN_CLONE_SIMILARITY = 0.92;
 const MIN_STATEMENTS = 10;
 // ===========================================================================
 
-interface ClonePair {
+type ClonePair = {
   a: TokenizedBlock;
   b: TokenizedBlock;
   similarity: number;
-}
+};
 
 function areDifferentRoutes(fileA: string, fileB: string): boolean {
   const dirA = fileA.split("/").slice(0, -1);
@@ -38,27 +39,6 @@ function areDifferentRoutes(fileA: string, fileB: string): boolean {
     shared++;
   }
   return dirA.length - shared >= 2 && dirB.length - shared >= 2;
-}
-
-function collectReceiverSymbols(node: ts.Node, checker: ts.TypeChecker): Set<ts.Symbol> {
-  const symbols = new Set<ts.Symbol>();
-  function scan(n: ts.Node): void {
-    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
-      const sym = checker.getTypeAtLocation(n.expression.expression).getSymbol();
-      if (sym) symbols.add(sym);
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(node);
-  return symbols;
-}
-
-function sharesReceiverTypes(a: TokenizedBlock, b: TokenizedBlock, checker: ts.TypeChecker): boolean {
-  const symsA = collectReceiverSymbols(a.node, checker);
-  const symsB = collectReceiverSymbols(b.node, checker);
-  if (symsA.size === 0 || symsB.size === 0) return true;
-  for (const s of symsA) { if (symsB.has(s)) return true; }
-  return false;
 }
 
 const clonePairsCache = new WeakMap<ts.Program, ClonePair[]>();
@@ -112,7 +92,7 @@ export default defineRule({
       const local = pair.a.file === fileName ? pair.a : pair.b.file === fileName ? pair.b : null;
       if (!local) continue;
       const remote = local === pair.a ? pair.b : pair.a;
-      if (!sharesReceiverTypes(local, remote, ctx.checker)) continue;
+      if (!sharesReceiverTypes(local.node, remote.node, ctx.checker)) continue;
       const pct = Math.round(pair.similarity * 100);
       const remoteShort = remote.file.slice(remote.file.lastIndexOf("/") + 1);
       ctx.reportAt(

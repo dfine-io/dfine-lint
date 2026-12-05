@@ -144,6 +144,7 @@ export default defineRule({
 | `tokenizeFile(sourceFile)` | normalized token blocks of every function body with 5+ statements, cached, read-only |
 | `tokenSimilarity(a, b)` | bigram set Jaccard - repeats saturate it; goes in 2.0, use `tokenBagSimilarity` |
 | `tokenBagSimilarity(a, b)` | bigram Jaccard over multisets - a repeat counts each time |
+| `sharesReceiverTypes(a, b, checker)` | two blocks call methods on a common receiver type, or one calls none - clones in one domain |
 | `collectTypeDeclarations`, `collectFunctionSignatures`, `memberJaccard`, `signatureKey` | type discovery and signature fingerprints |
 
 ## Result and exported types

@@ -71,7 +71,7 @@ export {
   isTypeOnlyImport,
   collectValueImports,
 } from "./helpers/cross-file.js";
-export { tokenizeFile, tokenSimilarity, tokenBagSimilarity } from "./clone/index.js";
+export { tokenizeFile, tokenSimilarity, tokenBagSimilarity, sharesReceiverTypes } from "./clone/index.js";
 export type { TokenizedBlock } from "./clone/index.js";
 export {
   collectTypeDeclarations,
