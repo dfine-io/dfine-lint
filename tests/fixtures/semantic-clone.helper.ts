@@ -17,6 +17,14 @@ export function readScaffold(input: unknown): string {
   return parts[0] ?? "";
 }
 
+export function mergeTags(tags: string[]): string {
+  const cleaned = tags.map((t) => t.trim());
+  const kept = cleaned.filter((t) => t.length > 0);
+  const unique = [...new Set(kept)];
+  const sorted = unique.sort();
+  return sorted.join(", ");
+}
+
 export function stopJob(): string {
   const id = "job";
   const stamp = id + "-1";

@@ -20,7 +20,8 @@ export function extract(
     const items: unknown[] = [];
     for (const sourceFile of sourceFiles) {
       const ctx = { program, checker, sourceFile, tags: config.tags ?? [], directive: config.directive ?? "" };
-      items.push(...extractor.extract(ctx));
+      // A loop, not a spread: a spread passes every item as an argument and a large result exceeds the call limit
+      for (const item of extractor.extract(ctx)) items.push(item);
     }
     results[extractor.id] = { items, count: items.length };
   }

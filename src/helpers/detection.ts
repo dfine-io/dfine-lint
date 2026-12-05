@@ -4,18 +4,13 @@ import ts from "typescript";
 import { unwrapPromiseType, resolveSymbol, packageOfFile, packageNameOf, isLibDeclaration, classOrInterfaceOf } from "./ast.js";
 import { createNodeCache } from "./node-cache.js";
 
-const declarationPackageCache = createNodeCache<ts.SourceFile, ts.Node, string>();
-
-// Package a declaration belongs to: its node_modules path, else the `declare module "pkg"` shim around it, once per node
+// Package a declaration belongs to: its node_modules path, else the `declare module "pkg"` shim around it
 function declarationPackage(decl: ts.Node): string | undefined {
-  const sf = decl.getSourceFile();
-  return declarationPackageCache(sf, decl, () => {
-    const pkg = packageOfFile(sf.fileName);
-    if (pkg !== undefined) return pkg;
-    const name = ambientModuleName(decl);
-    // A relative augmentation (declare module "./store") extends project code, not a package
-    return name === undefined || ts.isExternalModuleNameRelative(name) ? undefined : packageNameOf(name);
-  });
+  const pkg = packageOfFile(decl.getSourceFile().fileName);
+  if (pkg !== undefined) return pkg;
+  const name = ambientModuleName(decl);
+  // A relative augmentation (declare module "./store") extends project code, not a package
+  return name === undefined || ts.isExternalModuleNameRelative(name) ? undefined : packageNameOf(name);
 }
 
 function declaredInPackage(sym: ts.Symbol | undefined, packageName: string): boolean {

@@ -30,6 +30,15 @@ export function parseScaffold(input: unknown): string {
   return first;
 }
 
+// POSITIVE: an identical twin under 10 statements; syntactic-clone skips blocks that short, so semantic-clone keeps it
+export function joinTags(tags: string[]): string { // EXPECT: semantic-clone@4
+  const cleaned = tags.map((t) => t.trim());
+  const kept = cleaned.filter((t) => t.length > 0);
+  const unique = [...new Set(kept)];
+  const sorted = unique.sort();
+  return sorted.join(", ");
+}
+
 // POSITIVE: zero parameters pair; the repeats put it at 90% (a set says 100%, which syntactic-clone
 // would claim, while its own measure sees 90%: one measure for both rules leaves no gap)
 export function startJob(): string { // EXPECT: semantic-clone@4

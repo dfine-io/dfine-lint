@@ -19,9 +19,7 @@ export default defineRule({
 
     function isCatchVariable(node: ts.Node): boolean {
       if (!ts.isIdentifier(node)) return false;
-      const symbol = valueSymbolOf(node, ctx.checker);
-      if (!symbol?.declarations?.length) return false;
-      return symbol.declarations.some((d) => ts.isCatchClause(d.parent));
+      return valueSymbolOf(node, ctx.checker)?.declarations?.some((d) => ts.isCatchClause(d.parent)) ?? false;
     }
 
     function isThirdPartyCall(node: ts.Expression): boolean {

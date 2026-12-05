@@ -37,16 +37,6 @@ export const n4 = Reflect.get({}, "x");
 // NEGATIVE: any lib receiver that returns any by design is exempt, not only JSON and Reflect.get
 export const n6 = Reflect.apply(Math.max, undefined, [1, 2]);
 
-// NEGATIVE: catch variable is exempt from any-assignment
-export function n5(): string {
-  try {
-    return "ok";
-  } catch (e) {
-    const c = e;
-    return typeof c === "string" ? c : "err";
-  }
-}
-
 // NEGATIVE: a catch variable typed any is exempt in all four checks (assignment, member access, call, return)
 export function n7() {
   try {

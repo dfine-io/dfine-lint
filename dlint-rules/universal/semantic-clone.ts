@@ -15,7 +15,9 @@ import {
 // CONFIG - tune for your project; the rule logic below stays generic
 // ===========================================================================
 const MIN_SEMANTIC_SIMILARITY = 0.80;
+// syntactic-clone owns pairs at its minCloneSimilarity with both blocks at its minStatements; keep both in step
 const MIN_SYNTACTIC_THRESHOLD = 0.92;
+const MIN_SYNTACTIC_STATEMENTS = 10;
 const MIN_PARAMS = 1;
 const MIN_STATEMENTS = 5;
 const MIN_LENGTH_RATIO = 0.4;
@@ -28,6 +30,7 @@ interface FnEntry {
   paramTypes: ts.Type[];
   returnType: ts.Type;
   tokens: string[];
+  stmtCount: number;
 }
 
 interface SemanticPair {
@@ -82,6 +85,7 @@ function buildSemanticMap(
   checker: ts.TypeChecker,
   minSemanticSimilarity: number,
   minSyntacticThreshold: number,
+  minSyntacticStatements: number,
   minParams: number,
   minStatements: number,
   minLengthRatio: number,
@@ -109,6 +113,7 @@ function buildSemanticMap(
         paramTypes: sig.parameters.map(p => checker.getTypeOfSymbol(p)),
         returnType: checker.getReturnTypeOfSignature(sig),
         tokens: block.tokens,
+        stmtCount: block.stmtCount,
       });
     }
   }
@@ -128,9 +133,10 @@ function buildSemanticMap(
       // The route test splits both paths, so it runs only on the pairs both numeric bounds keep
       if (areDifferentRoutes(a.file, b.file, minRouteDistance)) continue;
       if (!signaturesMatch(a, b, checker)) continue;
-      // The same measure as syntactic-clone; above the threshold syntactic-clone owns the pair if it has 10+ statements
+      // The same measure as syntactic-clone; above the threshold syntactic-clone owns the pair if both have 10+ statements
       const sim = tokenBagSimilarity(a.tokens, b.tokens);
-      if (sim < minSemanticSimilarity || sim >= minSyntacticThreshold) continue;
+      if (sim < minSemanticSimilarity) continue;
+      if (sim >= minSyntacticThreshold && Math.min(a.stmtCount, b.stmtCount) >= minSyntacticStatements) continue;
       pairs.push({ aFile: a.file, aName: a.name, bFile: b.file, bName: b.name, similarity: sim });
     }
   }
@@ -145,6 +151,7 @@ export default defineRule({
   check(ctx) {
     const minSemanticSimilarity = (ctx.options.minSemanticSimilarity as number) ?? MIN_SEMANTIC_SIMILARITY;
     const minSyntacticThreshold = (ctx.options.minSyntacticThreshold as number) ?? MIN_SYNTACTIC_THRESHOLD;
+    const minSyntacticStatements = (ctx.options.minSyntacticStatements as number) ?? MIN_SYNTACTIC_STATEMENTS;
     const minParams = (ctx.options.minParams as number) ?? MIN_PARAMS;
     const minStatements = (ctx.options.minStatements as number) ?? MIN_STATEMENTS;
     const minLengthRatio = (ctx.options.minLengthRatio as number) ?? MIN_LENGTH_RATIO;
@@ -157,6 +164,7 @@ export default defineRule({
         ctx.checker,
         minSemanticSimilarity,
         minSyntacticThreshold,
+        minSyntacticStatements,
         minParams,
         minStatements,
         minLengthRatio,
