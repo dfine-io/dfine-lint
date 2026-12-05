@@ -10,6 +10,15 @@ export function DeepSync({ props }: { props: { user: { id: string } } }) {
   return id;
 }
 
+// NEGATIVE: a dependency behind a non-null assertion still names its root
+export function AssertedSync({ config }: { config?: { v: string } }) {
+  const [v, setV] = useState("");
+  useEffect(() => {
+    setV(config!.v);
+  }, [config!.v]);
+  return v;
+}
+
 // POSITIVE: <button> without a type attribute
 export function Btn() {
   return <button>Click</button>; // EXPECT: react

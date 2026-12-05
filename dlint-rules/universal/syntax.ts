@@ -17,11 +17,7 @@ export default defineRule({
         const flags = node.declarationList.flags;
         if (!(flags & ts.NodeFlags.Let) && !(flags & ts.NodeFlags.Const)) {
           // Skip ambient declarations (declare global / declare module)
-          let parent = node.parent;
-          while (parent) {
-            if (ts.isModuleDeclaration(parent)) return;
-            parent = parent.parent;
-          }
+          if (ts.findAncestor(node.parent, ts.isModuleDeclaration)) return;
           ctx.reportAt(node, "Use let or const instead of var", {
             action: "replace-var", pattern: "Use let or const instead of var",
             reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/let",
@@ -35,16 +31,11 @@ export default defineRule({
           if (!ts.isIdentifier(decl.name) || !decl.initializer) continue;
           const sym = ctx.checker.getSymbolAtLocation(decl.name);
           if (!sym) continue;
-          let hasWrite = false;
-          function checkWrite(n: ts.Node): void {
-            if (hasWrite) return;
-            // Any write counts: plain or compound assignment, ++/--, a destructuring element or a for-in/of head
-            if (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === sym) { hasWrite = true; return; }
-            ts.forEachChild(n, checkWrite);
-          }
+          // Any write counts: plain or compound assignment, ++/--, a destructuring element or a for-in/of head
+          const isWritten = (n: ts.Node): boolean =>
+            (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === sym) || (ts.forEachChild(n, isWritten) ?? false);
           const block = decl.parent?.parent?.parent;
-          if (block) checkWrite(block);
-          if (hasWrite) continue;
+          if (block && isWritten(block)) continue;
           // Safe: reassignment already ruled out. Fix only a single-declaration list (the
           // let/const keyword is shared, so `let a, b` cannot flip just one to const).
           ctx.reportAt(decl, "Use const — variable is never reassigned", {

@@ -127,7 +127,7 @@ export default defineRule({
 | `isInBooleanContext(node)` | in a boolean position |
 | `isWriteTarget(expression)` | assigned (destructuring and `for...in`/`of` heads too), incremented, decremented or deleted |
 | `valueSymbolOf(identifier, checker)` | the variable an identifier names; in a shorthand `{ a }` the variable, not the property; in `{ a = b }` the default `b` names itself |
-| `tracesToParameter(expression, checker)` | carries a function parameter's value through local consts, templates, `+`, property and element reads, parentheses, `as` and `!` |
+| `tracesToParameter(expression, checker)` | carries a function parameter's value through destructuring, local consts, templates, `+`, property and element reads, parentheses, `as`, `<T>`, `satisfies`, `!` and `await`; a call ends the trace |
 
 ### Detection
 

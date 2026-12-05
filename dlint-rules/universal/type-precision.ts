@@ -182,7 +182,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 10: redundant-nullcheck — x !== undefined / x != null on non-nullable type
+      // Sub-check 2: redundant-nullcheck — x !== undefined / x != null on non-nullable type
       if (
         ts.isBinaryExpression(node) &&
         !ctx.isSubCheckDisabled("redundant-nullcheck")
@@ -280,33 +280,30 @@ export default defineRule({
           // Read readonly off the resolved type: the checker already sees through aliases and Readonly<T[]>
           const arraySymbol = paramType.getSymbol();
           const isReadonly = !!arraySymbol && isLibDeclaration(arraySymbol) && arraySymbol.getName() === "ReadonlyArray";
-          if (!isReadonly) {
-            const fn = node.parent;
-            const body = isFunctionNode(fn) ? fn.body : undefined;
-            if (body && ts.isBlock(body)) {
-              const paramSymbol = ctx.checker.getSymbolAtLocation(node.name);
-              if (!paramSymbol) return;
-              const isParamRead = (expr: ts.Expression): boolean =>
-                ts.isIdentifier(expr) && valueSymbolOf(expr, ctx.checker) === paramSymbol;
-              // forEachChild stops at the first true
-              const isMutated = (n: ts.Node): boolean => {
-                // arr.push(), arr.sort(), etc. — mutating method call
-                if (ts.isPropertyAccessExpression(n) && mutatingArrayMethods.has(n.name.text) && isParamRead(n.expression)) return true;
-                // arr[i] = x, arr[i]++, [arr[i]] = xs, delete arr[i]: any element write
-                if (ts.isElementAccessExpression(n) && isWriteTarget(n) && isParamRead(n.expression)) return true;
-                return ts.forEachChild(n, isMutated) ?? false;
-              };
-              if (!isMutated(body)) {
-                ctx.reportAt(
-                  node.name,
-                  `Mark '${node.name.text}' as readonly T[] -- never mutated in function body`,
-                  {
-                    action: "use-readonly-array",
-                    pattern: "Use readonly T[] or ReadonlyArray<T> - never mutated",
-                    reference: "https://www.typescriptlang.org/docs/handbook/utility-types.html",
-                  }
-                );
-              }
+          const paramBody = isFunctionNode(node.parent) ? node.parent.body : undefined;
+          if (!isReadonly && paramBody && ts.isBlock(paramBody)) {
+            const paramSymbol = ctx.checker.getSymbolAtLocation(node.name);
+            if (!paramSymbol) return;
+            const isParamRead = (expr: ts.Expression): boolean =>
+              ts.isIdentifier(expr) && valueSymbolOf(expr, ctx.checker) === paramSymbol;
+            // forEachChild stops at the first true
+            const isMutated = (n: ts.Node): boolean => {
+              // arr.push(), arr.sort(), etc. — mutating method call
+              if (ts.isPropertyAccessExpression(n) && mutatingArrayMethods.has(n.name.text) && isParamRead(n.expression)) return true;
+              // arr[i] = x, arr[i]++, [arr[i]] = xs, delete arr[i]: any element write
+              if (ts.isElementAccessExpression(n) && isWriteTarget(n) && isParamRead(n.expression)) return true;
+              return ts.forEachChild(n, isMutated) ?? false;
+            };
+            if (!isMutated(paramBody)) {
+              ctx.reportAt(
+                node.name,
+                `Mark '${node.name.text}' as readonly T[] -- never mutated in function body`,
+                {
+                  action: "use-readonly-array",
+                  pattern: "Use readonly T[] or ReadonlyArray<T> - never mutated",
+                  reference: "https://www.typescriptlang.org/docs/handbook/utility-types.html",
+                }
+              );
             }
           }
         }

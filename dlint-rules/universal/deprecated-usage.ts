@@ -32,22 +32,15 @@ export default defineRule({
     function isInOwnDeclaration(node: ts.Node): boolean {
       const nodeSymbol = ts.isIdentifier(node) ? valueSymbolOf(node, ctx.checker) : ctx.checker.getSymbolAtLocation(node);
       if (!nodeSymbol) return false;
-      let parent = node.parent;
-      while (parent) {
-        if (
-          (ts.isFunctionDeclaration(parent) ||
-            ts.isMethodDeclaration(parent) ||
-            ts.isPropertyDeclaration(parent) ||
-            ts.isVariableDeclaration(parent)) &&
-          parent.name &&
-          ts.isIdentifier(parent.name)
-        ) {
-          if (ctx.checker.getSymbolAtLocation(parent.name) === nodeSymbol)
-            return true;
-        }
-        parent = parent.parent;
-      }
-      return false;
+      return ts.findAncestor(node.parent, (parent) =>
+        (ts.isFunctionDeclaration(parent) ||
+          ts.isMethodDeclaration(parent) ||
+          ts.isPropertyDeclaration(parent) ||
+          ts.isVariableDeclaration(parent)) &&
+        !!parent.name &&
+        ts.isIdentifier(parent.name) &&
+        ctx.checker.getSymbolAtLocation(parent.name) === nodeSymbol,
+      ) !== undefined;
     }
 
     function check(node: ts.Identifier, name: string): void {

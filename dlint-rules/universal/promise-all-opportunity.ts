@@ -65,11 +65,8 @@ function usesSymbol(node: ts.Node, target: ts.Symbol, checker: ts.TypeChecker): 
     const decl = sym && sym.flags & ts.SymbolFlags.Property ? sym.valueDeclaration : undefined;
     if (decl && ts.isShorthandPropertyAssignment(decl) && checker.getShorthandAssignmentValueSymbol(decl) === target) return true;
   }
-  let found = false;
-  ts.forEachChild(node, (child) => {
-    if (!found) found = usesSymbol(child, target, checker);
-  });
-  return found;
+  // forEachChild stops at the first true
+  return ts.forEachChild(node, (child) => usesSymbol(child, target, checker)) ?? false;
 }
 
 export default defineRule({
@@ -105,7 +102,7 @@ export default defineRule({
       return (e.getText().split("\n")[0] ?? "").slice(0, 40);
     }
 
-    function checkChain(chain: AwaitInfo[]): void {
+    function checkChain(chain: readonly AwaitInfo[]): void {
       if (chain.length < 2) return;
       const head = chain[0];
       if (!head) return;

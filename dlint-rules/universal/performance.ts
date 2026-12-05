@@ -47,7 +47,7 @@ export default defineRule({
         }
       }
 
-      // long-chain: method chain depth > 6 (exempt third-party builder chains), one finding per chain
+      // long-chain: method chain deeper than maxChainDepth (exempt third-party builder chains), one finding per chain
       if (!offLongChain && ts.isCallExpression(node) && !isInnerChainCall(node)) {
         const methods: ts.MemberName[] = [];
         let current: ts.Node = node;

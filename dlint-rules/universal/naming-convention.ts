@@ -25,16 +25,13 @@ export default defineRule({
       // no-label-var — label name shadows variable
       if (ts.isLabeledStatement(node) && !ctx.checker.getSymbolAtLocation(node.label)) {
         const labelName = node.label.text;
-        let scope: ts.Node = node.parent;
-        while (scope) {
-          if ((ts.isBlock(scope) || ts.isSourceFile(scope)) &&
-              ctx.checker.getSymbolsInScope(scope, ts.SymbolFlags.Variable).some(s => s.name === labelName)) {
-            ctx.reportAt(node.label, `Label '${labelName}' shadows a variable with the same name`, {
-              action: "rename-label", pattern: "Use a unique label name",
-            });
-            break;
-          }
-          scope = scope.parent;
+        const shadowingScope = ts.findAncestor(node.parent, (scope) =>
+          (ts.isBlock(scope) || ts.isSourceFile(scope)) &&
+          ctx.checker.getSymbolsInScope(scope, ts.SymbolFlags.Variable).some(s => s.name === labelName));
+        if (shadowingScope) {
+          ctx.reportAt(node.label, `Label '${labelName}' shadows a variable with the same name`, {
+            action: "rename-label", pattern: "Use a unique label name",
+          });
         }
       }
     });

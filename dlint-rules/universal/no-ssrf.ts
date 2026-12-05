@@ -1,7 +1,7 @@
 // Prevents Server-Side Request Forgery in Server Actions.
-// Flags fetch() calls where the URL is derived from function parameters.
-// Allows static URLs and non-parameter template literals.
-// Traces parameter flow through the SDK's tracesToParameter: variables, member access, casts, templates, +.
+// Flags fetch() calls in exported Server Actions whose URL carries a function parameter's value.
+// Traces parameter flow through the SDK's tracesToParameter: variables, destructuring, member access, casts,
+// templates, +; a lib constructor or conversion built from a parameter (new URL(url), String(url)) counts too.
 import ts from "typescript";
 import {
   defineRule,
@@ -18,57 +18,18 @@ export default defineRule({
   },
   check(ctx) {
     if (!hasDirective(ctx.sourceFile, "use server")) return;
-    // Only scan exported SA functions — internal helpers are trusted
-    const exportedBodies = new Set<ts.Node>();
-    for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
-      if (fn.body) exportedBodies.add(fn.body);
-    }
-    const isParameterDerived = (node: ts.Node): boolean => tracesToParameter(node, ctx.checker);
+    // A URL a module const or literal builds is no input; one a lib call builds from a parameter still is
+    const isUserControlledUrl = (url: ts.Expression): boolean => {
+      if (tracesToParameter(url, ctx.checker)) return true;
+      if (!ts.isCallExpression(url) && !ts.isNewExpression(url)) return false;
+      return !!resolveCallee(url, ctx.checker)?.lib && (url.arguments ?? []).some((arg) => tracesToParameter(arg, ctx.checker));
+    };
 
-    // Stateful traversal — track inExported as descent state (O(1) per node vs O(depth))
-    function walkNode(node: ts.Node, inExported: boolean): void {
-      if (exportedBodies.has(node)) inExported = true;
-      if (
-        inExported &&
-        ts.isCallExpression(node) &&
-        node.arguments.length > 0
-      ) {
-        // The global fetch (TS lib DOM or @types/node), globalThis.fetch included; a local fetch helper is not it
-        const callee = resolveCallee(node, ctx.checker);
-        if (!callee?.global || callee.name !== "fetch") {
-          ts.forEachChild(node, (c) => walkNode(c, inExported));
-          return;
-        }
-        const urlArg = node.arguments[0];
-        if (!urlArg) {
-          ts.forEachChild(node, (c) => walkNode(c, inExported));
-          return;
-        }
-        // Allow: static string or template literal
-        if (ts.isStringLiteral(urlArg) || ts.isNoSubstitutionTemplateLiteral(urlArg)) {
-          ts.forEachChild(node, (c) => walkNode(c, inExported));
-          return;
-        }
-        // Allow: template expressions — only if no span contains parameter-derived value
-        if (ts.isTemplateExpression(urlArg)) {
-          const hasParamSpan = urlArg.templateSpans.some((span) =>
-            isParameterDerived(span.expression)
-          );
-          if (!hasParamSpan) {
-            ts.forEachChild(node, (c) => walkNode(c, inExported));
-            return;
-          }
-        }
-        // Allow: identifier only if not derived from a function parameter
-        if (ts.isIdentifier(urlArg) && !isParameterDerived(urlArg)) {
-          ts.forEachChild(node, (c) => walkNode(c, inExported));
-          return;
-        }
-        // Allow: property access only if not derived from a parameter, through variables too (const p = params; p.url)
-        if (ts.isPropertyAccessExpression(urlArg) && !isParameterDerived(urlArg)) {
-          ts.forEachChild(node, (c) => walkNode(c, inExported));
-          return;
-        }
+    function scan(node: ts.Node): void {
+      const [url] = ts.isCallExpression(node) ? node.arguments : [];
+      // The global fetch (TS lib DOM or @types/node), globalThis.fetch included; a local fetch helper is not it
+      const callee = url && ts.isCallExpression(node) ? resolveCallee(node, ctx.checker) : undefined;
+      if (url && callee?.global && callee.name === "fetch" && isUserControlledUrl(url)) {
         ctx.reportAt(
           node,
           "Replace user-controlled URL in fetch() with literal URL or allowlist -- SSRF risk",
@@ -79,8 +40,12 @@ export default defineRule({
           }
         );
       }
-      ts.forEachChild(node, (c) => walkNode(c, inExported));
+      ts.forEachChild(node, scan);
     }
-    walkNode(ctx.sourceFile, false);
+    // Only exported Server Actions take client input; internal helpers are trusted. Exports sit at the top level,
+    // so no exported body nests in another and each node is scanned once
+    for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
+      if (fn.body) scan(fn.body);
+    }
   },
 });

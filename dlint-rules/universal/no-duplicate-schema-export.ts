@@ -10,7 +10,7 @@ import { classOrInterfaceOf, defineRule, isProjectSourceFile, isTypeFromPackage 
 // Path fragments excluded from the duplicate scan. Use for a deliberately-mirrored,
 // separately-bundled module whose copies never mix at runtime (e.g. "worker/"): its schemas
 // are not flagged as duplicates of the app's, while real in-program duplicates still are.
-const IGNORE_PATHS: string[] = [];
+const IGNORE_PATHS: readonly string[] = [];
 // ===========================================================================
 
 type DuplicateMap = Map<string, readonly string[]>;

@@ -88,22 +88,13 @@ export function resolveCallBody(
 /** Check if a function body calls any of the given names. @deprecated It matches spellings: walk the body with resolveCallee instead; removed in 2.0. */
 export function bodyContainsCall(body: ts.Node, ...names: readonly string[]): boolean {
   const nameSet = new Set(names);
-  let found = false;
-  function visit(node: ts.Node): void {
-    if (found) return;
+  // forEachChild stops at the first true
+  const visit = (node: ts.Node): boolean => {
     if (ts.isCallExpression(node)) {
-      if (ts.isIdentifier(node.expression) && nameSet.has(node.expression.text)) {
-        found = true;
-        return;
-      }
-      if (ts.isPropertyAccessExpression(node.expression) &&
-          nameSet.has(node.expression.name.text)) {
-        found = true;
-        return;
-      }
+      if (ts.isIdentifier(node.expression) && nameSet.has(node.expression.text)) return true;
+      if (ts.isPropertyAccessExpression(node.expression) && nameSet.has(node.expression.name.text)) return true;
     }
-    ts.forEachChild(node, visit);
-  }
-  visit(body);
-  return found;
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return visit(body);
 }

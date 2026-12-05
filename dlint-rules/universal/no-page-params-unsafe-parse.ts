@@ -74,7 +74,7 @@ function unwrapExpression(node: ts.Node): ts.Node {
 function expressionOriginatesFromParams(
   expr: ts.Expression,
   checker: ts.TypeChecker,
-  paramSymbols: Set<ts.Symbol>,
+  paramSymbols: ReadonlySet<ts.Symbol>,
   visited: Set<ts.Symbol>,
 ): boolean {
   const unwrapped = unwrapExpression(expr);
@@ -100,7 +100,7 @@ function expressionOriginatesFromParams(
 function symbolOriginatesFromParams(
   sym: ts.Symbol,
   checker: ts.TypeChecker,
-  paramSymbols: Set<ts.Symbol>,
+  paramSymbols: ReadonlySet<ts.Symbol>,
   visited: Set<ts.Symbol>,
 ): boolean {
   if (paramSymbols.has(sym)) return true;
@@ -117,10 +117,9 @@ function symbolOriginatesFromParams(
 
   // const { id } = <init> or const [a, b] = <init>
   if (ts.isBindingElement(decl)) {
-    let parent: ts.Node = decl.parent;
-    while (parent && !ts.isVariableDeclaration(parent)) parent = parent.parent;
-    if (parent && ts.isVariableDeclaration(parent) && parent.initializer) {
-      return expressionOriginatesFromParams(parent.initializer, checker, paramSymbols, visited);
+    const declaration = ts.findAncestor(decl.parent, ts.isVariableDeclaration);
+    if (declaration?.initializer) {
+      return expressionOriginatesFromParams(declaration.initializer, checker, paramSymbols, visited);
     }
   }
 

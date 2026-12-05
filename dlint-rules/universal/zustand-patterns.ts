@@ -23,6 +23,11 @@ function isZustandStoreType(
   return gsType.getCallSignatures().length > 0 && isTypeFromPackage(type, checker, "zustand");
 }
 
+// What a selector returns: the object of (s) => ({ a: s.a }) without its parentheses
+function selectorResult(selector: ts.ArrowFunction | ts.FunctionExpression): ts.Node {
+  return ts.isParenthesizedExpression(selector.body) ? selector.body.expression : selector.body;
+}
+
 export default defineRule({
   meta: {
     category: "quality",
@@ -41,7 +46,7 @@ export default defineRule({
       if (callee?.packageName === "zustand" && callee.name === "useShallow") {
         const [arg] = node.arguments;
         if (arg && (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg))) {
-          const obj = ts.isParenthesizedExpression(arg.body) ? arg.body.expression : arg.body;
+          const obj = selectorResult(arg);
           if (ts.isObjectLiteralExpression(obj) && obj.properties.length === 1) {
             ctx.reportAt(
               node,
@@ -57,7 +62,7 @@ export default defineRule({
       }
 
       // Sub-check 2: Store selector inside useEffect with empty/stable deps
-      if (callee?.packageName === "react" && callee.name === "useEffect" && node.arguments.length >= 2) {
+      if (callee?.packageName === "react" && callee.name === "useEffect") {
         const [effectBody, depsArg] = node.arguments;
         if (
           depsArg &&
@@ -109,9 +114,7 @@ export default defineRule({
         ts.isIdentifier(node.expression) &&
         !ctx.isSubCheckDisabled("multi-field-selector-without-shallow")
       ) {
-        const inner = ts.isParenthesizedExpression(selector.body)
-          ? selector.body.expression
-          : selector.body;
+        const inner = selectorResult(selector);
         if (
           ts.isObjectLiteralExpression(inner) &&
           inner.properties.length >= multiFieldMin &&

@@ -9,21 +9,20 @@ import { defineRule, isProjectSourceFile, resolveCallee } from "@dfine-io-gmbh/d
 const MIN_CALLERS = 2;
 // ===========================================================================
 
-const callerCountsCache = new WeakMap<ts.Program, Map<string, number>>();
+type CallerKey = ts.Declaration | string;
 
-// Key of a symbol's original declaration; callers pass alias-resolved symbols
-function symbolKey(sym: ts.Symbol, fallbackName: string): string {
-  const decl = sym.declarations?.[0];
-  return decl
-    ? `${decl.getSourceFile().fileName}:${decl.getStart()}`
-    : fallbackName;
+const callerCountsCache = new WeakMap<ts.Program, Map<CallerKey, number>>();
+
+// A symbol's original declaration keys its calls, one node per program; callers pass alias-resolved symbols
+function symbolKey(sym: ts.Symbol, fallbackName: string): CallerKey {
+  return sym.declarations?.[0] ?? fallbackName;
 }
 
 function buildCallerCounts(
   program: ts.Program,
   checker: ts.TypeChecker
-): Map<string, number> {
-  const counts = new Map<string, number>();
+): Map<CallerKey, number> {
+  const counts = new Map<CallerKey, number>();
   for (const sf of program.getSourceFiles()) {
     if (!isProjectSourceFile(sf)) continue;
     function visit(node: ts.Node): void {
@@ -41,7 +40,7 @@ function buildCallerCounts(
 }
 
 // Counted on the first cache() wrapper of a run, so a project without one never resolves every call
-function callerCountsOf(program: ts.Program, checker: ts.TypeChecker): Map<string, number> {
+function callerCountsOf(program: ts.Program, checker: ts.TypeChecker): Map<CallerKey, number> {
   let counts = callerCountsCache.get(program);
   if (!counts) callerCountsCache.set(program, (counts = buildCallerCounts(program, checker)));
   return counts;

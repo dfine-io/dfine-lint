@@ -132,11 +132,8 @@ function containsReturn(node: ts.Node): boolean {
   if (ts.isReturnStatement(node)) return true;
   // Don't descend into nested functions
   if (isFunctionScope(node)) return false;
-  let found = false;
-  ts.forEachChild(node, (child) => {
-    if (!found) found = containsReturn(child);
-  });
-  return found;
+  // forEachChild stops at the first true
+  return ts.forEachChild(node, containsReturn) ?? false;
 }
 
 function hasEarlyReturnBefore(

@@ -188,7 +188,7 @@ These constraints need types and cross-file information, so a text-based linter 
 
 `no-secrets` flags hardcoded credentials in string literals: keys for AWS, GitHub, Stripe, Google, Slack, 1Password, Anthropic and dozens more vendors, plus private keys. The [pattern set](assets/secret-patterns.json) is forked from [gitleaks](https://github.com/gitleaks/gitleaks) and keeps only formats that are unambiguous by prefix, with no entropy guessing; formats that are not secrets (ARNs, public or publishable keys, URLs) are dropped. Every pattern uses bounded quantifiers, so matching stays linear and cannot hang on crafted input (ReDoS), even on a 60 KB minified or base64 literal. Each pattern is checked against its own examples when it loads, and all matching happens locally.
 
-**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-child-process`, `no-non-literal-*`) are best-effort checks within one function: they catch direct cases, but not input passed through a helper or a reassignment. Treat both as one layer of defense, not as proof that the code is clean.
+**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-ssrf`, `no-child-process`, `no-non-literal-*`) are best-effort checks within one function: they catch direct cases, but not input passed through a helper or a reassignment. Treat both as one layer of defense, not as proof that the code is clean.
 
 ## HTML report
 

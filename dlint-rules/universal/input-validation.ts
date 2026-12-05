@@ -100,18 +100,13 @@ function isZodSafeParseCall(node: ts.Node, checker: ts.TypeChecker): boolean {
 
 // The body runs one of those zod checks, itself or one call deep in a project helper
 function bodyHasSafeParse(body: ts.Node, checker: ts.TypeChecker, delegate = true): boolean {
-  let found = false;
-  function visit(node: ts.Node): void {
-    if (found) return;
+  // forEachChild stops at the first true
+  const visit = (node: ts.Node): boolean => {
     const helper = delegate && ts.isCallExpression(node) ? resolveCallBody(checker, node) : null;
-    if (isZodSafeParseCall(node, checker) || (helper !== null && bodyHasSafeParse(helper, checker, false))) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(body);
-  return found;
+    if (isZodSafeParseCall(node, checker) || (helper !== null && bodyHasSafeParse(helper, checker, false))) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return visit(body);
 }
 
 export default defineRule({

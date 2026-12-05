@@ -88,31 +88,20 @@ function isSelfReference(valueDecl: ts.Node, callback: ts.Node): boolean {
 
 // The function the hook runs in: a component or hook, an expression-bodied one (x => useMemo(...)) included
 function getComponentBoundary(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
-  let current = node.parent;
-  while (current) {
-    if (
-      ts.isFunctionDeclaration(current) ||
-      ts.isArrowFunction(current) ||
-      ts.isFunctionExpression(current)
-    )
-      return current;
-    current = current.parent;
-  }
-  return undefined;
+  return ts.findAncestor(
+    node.parent,
+    (n): n is ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression =>
+      ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n),
+  );
 }
 
+// In component scope: the climb from decl meets outer before inner; inner first is callback-local, neither is module level
 function isDeclaredBetween(
   decl: ts.Node,
   outer: ts.Node,
   inner: ts.Node,
 ): boolean {
-  let parent: ts.Node | undefined = decl;
-  while (parent) {
-    if (parent === inner) return false; // Local to callback
-    if (parent === outer) return true; // In component scope
-    parent = parent.parent;
-  }
-  return false; // Module level or global
+  return ts.findAncestor(decl, (n) => (n === inner ? "quit" : n === outer)) !== undefined;
 }
 
 function isSkippableIdentifier(node: ts.Identifier): boolean {

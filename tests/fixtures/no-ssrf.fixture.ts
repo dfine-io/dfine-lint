@@ -34,6 +34,33 @@ export async function proxyCast(url: unknown) {
   return fetch(target); // EXPECT: no-ssrf
 }
 
+// POSITIVE: a destructured parameter
+export async function proxyDestructured({ url }: { url: string }) {
+  return fetch(url); // EXPECT: no-ssrf
+}
+
+// POSITIVE: a parameter destructured into a local variable
+export async function proxyLocalDestructure(opts: { url: string }) {
+  const { url } = opts;
+  return fetch(url); // EXPECT: no-ssrf
+}
+
+// NEGATIVE: a URL built from a module const carries no input
+const BASE = "https://api.example.com";
+export async function fixedPath() {
+  return fetch(BASE + "/data");
+}
+
+// POSITIVE: a lib constructor builds the URL from a parameter
+export async function proxyUrl(url: string) {
+  return fetch(new URL(url)); // EXPECT: no-ssrf
+}
+
+// POSITIVE: a parameter behind await, an angle-bracket assertion and satisfies
+export async function proxyAwaited(url: Promise<unknown>) {
+  return fetch((<string>(await url)) satisfies string); // EXPECT: no-ssrf
+}
+
 // NEGATIVE: a local function named fetch is not the global fetch
 export async function localFetch(url: string) {
   const fetch = async (u: string) => u;

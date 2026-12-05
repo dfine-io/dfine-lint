@@ -19,7 +19,7 @@ const STATE_CLUSTER_THRESHOLD = 5;
 
 // ===========================================================================
 
-type HookKind = "useState" | "useReducer" | "useRef";
+type HookKind = "useState" | "useRef";
 
 type HookDecl = {
   hookName: HookKind;
@@ -36,7 +36,7 @@ function matchHookKind(
   const callee = resolveCallee(call, checker);
   if (callee?.packageName !== "react") return null;
   const name = callee.name;
-  if (name === "useState" || name === "useReducer" || name === "useRef") return name;
+  if (name === "useState" || name === "useRef") return name;
   return null;
 }
 

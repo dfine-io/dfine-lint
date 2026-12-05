@@ -67,6 +67,11 @@ function projectPath(projectRoot: string, fileName: string): string {
   return relative(projectRoot, fileName).split(sep).join("/");
 }
 
+// The leading slash lets a constants/ directory at the project root match like a nested one
+function isInConstantsDir(relativePath: string, constantsDir: string): boolean {
+  return ("/" + relativePath).includes(constantsDir);
+}
+
 function buildCentralMap(
   program: ts.Program,
   checker: ts.TypeChecker,
@@ -77,8 +82,7 @@ function buildCentralMap(
   for (const sf of program.getSourceFiles()) {
     if (!isProjectSourceFile(sf)) continue;
     const relativePath = projectPath(projectRoot, sf.fileName);
-    // The leading slash lets a constants/ directory at the project root match like a nested one
-    if (!("/" + relativePath).includes(constantsDir)) continue;
+    if (!isInConstantsDir(relativePath, constantsDir)) continue;
     const moduleSymbol = checker.getSymbolAtLocation(sf);
     if (!moduleSymbol) continue;
     for (const exportSymbol of checker.getExportsOfModule(moduleSymbol)) {
@@ -102,7 +106,7 @@ export default defineRule({
       centralMap = buildCentralMap(ctx.program, ctx.checker, constantsDir, ctx.projectRoot);
       centralConstantsCache.set(ctx.program, centralMap);
     }
-    if (("/" + projectPath(ctx.projectRoot, ctx.sourceFile.fileName)).includes(constantsDir)) return;
+    if (isInConstantsDir(projectPath(ctx.projectRoot, ctx.sourceFile.fileName), constantsDir)) return;
 
     ctx.walk((node) => {
       if (!ts.isVariableDeclaration(node) || !node.initializer || !ts.isIdentifier(node.name)) return;
@@ -112,10 +116,7 @@ export default defineRule({
       if (!matches) return;
       const localName = node.name.text;
 
-      const sameNameMatch = matches.find((match) => {
-        const parts = match.name.split(".");
-        return parts[parts.length - 1] === localName;
-      });
+      const sameNameMatch = matches.find((match) => match.name.split(".").at(-1) === localName);
       if (sameNameMatch) {
         ctx.reportAt(
           node,

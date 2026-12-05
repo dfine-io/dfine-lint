@@ -118,12 +118,10 @@ export default defineRule({
       }
 
       // 8. prefer-promise-reject-errors — reject() with non-Error argument
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.arguments.length > 0 &&
-          isPromiseRejectParam(callee?.symbol, ctx.checker)) {
-        const arg = node.arguments[0];
-        if (!arg) return;
-        if (ts.isStringLiteral(arg) || ts.isNumericLiteral(arg) || ts.isTemplateExpression(arg) ||
-            ts.isNoSubstitutionTemplateLiteral(arg)) {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && isPromiseRejectParam(callee?.symbol, ctx.checker)) {
+        const [arg] = node.arguments;
+        if (arg && (ts.isStringLiteral(arg) || ts.isNumericLiteral(arg) || ts.isTemplateExpression(arg) ||
+            ts.isNoSubstitutionTemplateLiteral(arg))) {
           ctx.reportAt(node, "Use Error object in Promise.reject()", {
             action: "wrap-error", pattern: "reject(new Error('message')) instead of reject('message')",
           });

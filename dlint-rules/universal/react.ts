@@ -88,7 +88,7 @@ function isMounted(name: ts.Identifier, scope: ts.Node, checker: ts.TypeChecker,
 }
 
 // Check if setState call is guarded (safe constant arg or arg references dependency symbols)
-function isGuardedSetState(call: ts.CallExpression, depSymbols: Set<ts.Symbol>, checker: ts.TypeChecker): boolean {
+function isGuardedSetState(call: ts.CallExpression, depSymbols: ReadonlySet<ts.Symbol>, checker: ts.TypeChecker): boolean {
   const firstArg = call.arguments[0];
   if (!firstArg) return false;
   if (isSafeSetStateArg(firstArg)) return true;
@@ -142,9 +142,9 @@ export default defineRule({
           const depSymbols = new Set<ts.Symbol>();
           if (depsArg && ts.isArrayLiteralExpression(depsArg)) {
             for (const el of depsArg.elements) {
-              // The root of a dependency path: props in [props.user.id]
+              // The root of a dependency path: props in [props.user.id], config in [config!.v] (as exhaustive-deps)
               let target: ts.Expression = el;
-              while (ts.isPropertyAccessExpression(target)) target = target.expression;
+              while (ts.isPropertyAccessExpression(target) || ts.isNonNullExpression(target)) target = target.expression;
               if (ts.isIdentifier(target)) {
                 const sym = ctx.checker.getSymbolAtLocation(target);
                 if (sym) depSymbols.add(sym);

@@ -126,7 +126,7 @@ export function lint(
   return {
     diagnostics,
     fileCount,
-    ruleCount: rules.length,
+    ruleCount: selected.length,
     checkCount,
     errorCount,
     warningCount: diagnostics.length - errorCount,
