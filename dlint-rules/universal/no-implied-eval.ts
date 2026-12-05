@@ -20,7 +20,7 @@ export default defineRule({
     description: "No string-as-code in eval/setTimeout/setInterval/Function (implied eval)",
   },
   check(ctx) {
-    const evalFunctions = ctx.options.evalFunctions ? new Set(ctx.options.evalFunctions as string[]) : EVAL_FUNCTIONS;
+    const evalFunctions = ctx.ruleOption.stringSet("evalFunctions", EVAL_FUNCTIONS);
     // Function by its FunctionConstructor type: Function, globalThis.Function and const F = Function alike
     const isFunctionCtor = (callee: ts.Expression): boolean =>
       extendsLibType(ctx.checker.getTypeAtLocation(callee), ctx.checker, ["FunctionConstructor"]);

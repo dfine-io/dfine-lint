@@ -20,8 +20,8 @@ export default defineRule({
   },
   check(ctx) {
     const checker = ctx.checker;
-    const weakAlgorithms = ctx.options.weakAlgorithms ? new Set(ctx.options.weakAlgorithms as string[]) : WEAK_ALGORITHMS;
-    const hashMethods = ctx.options.hashMethods ? new Set(ctx.options.hashMethods as string[]) : HASH_METHODS;
+    const weakAlgorithms = ctx.ruleOption.stringSet("weakAlgorithms", WEAK_ALGORITHMS);
+    const hashMethods = ctx.ruleOption.stringSet("hashMethods", HASH_METHODS);
 
     ctx.walk((node) => {
       if (!ts.isCallExpression(node) || node.arguments.length === 0) return;

@@ -1,11 +1,11 @@
 import type ts from "typescript";
+import type { OptionReader } from "./helpers/option-reader.js";
 
 export type Severity = "error" | "warning";
 
 type OutputFormat = "table" | "json" | "compact" | "html";
 
 export type GapSeverity = "critical" | "high" | "medium" | "low";
-
 type DeclarationKind = "enum" | "interface" | "type-alias" | "constant" | "function";
 
 export interface TextChange {
@@ -48,8 +48,9 @@ export interface RuleContext {
   report: (diag: Omit<Diagnostic, "file">) => void;
   /** Whether a sub-check is off in this file (its `ruleId:subCheckId` settings, else the rule's) */
   isSubCheckDisabled: (subCheckId: string) => boolean;
-  /** Project overrides for this rule's tunable values (config `ruleOptions[ruleId]`), read as `ctx.options.x ?? DEFAULT` */
+  /** Raw, unchecked `ruleOptions[ruleId]` values; read them through `ruleOption`, which checks each value's shape */
   options: Record<string, unknown>;
+  ruleOption: OptionReader;
 }
 
 export type RuleCategory = "security" | "performance" | "quality" | "architecture";
@@ -163,8 +164,7 @@ export interface DlintConfig {
   overrides?: RuleOverride[];
   /** Named rule groups toggled with one severity; an entry with a built-in id re-sets that group's severity. */
   groups?: RuleGroup[];
-  /** Per-rule tunable values by rule id, e.g. `{ "route-boundary": { allowedPairs: [["a","b"]] } }`; the rule
-   *  reads them via `ctx.options`, so a project changes a value without copying the rule. */
+  /** Per-rule tunable values by rule id, e.g. `{ "route-boundary": { appDir: "src/app" } }`, read via `ctx.ruleOption` */
   ruleOptions?: Record<string, Record<string, unknown>>;
   include?: string[];
   exclude?: string[];

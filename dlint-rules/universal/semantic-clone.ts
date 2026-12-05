@@ -157,13 +157,13 @@ export default defineRule({
     description: "Semantic clones: type-equivalent signature + >=80% body similarity",
   },
   check(ctx) {
-    const minSemanticSimilarity = (ctx.options.minSemanticSimilarity as number) ?? MIN_SEMANTIC_SIMILARITY;
-    const minSyntacticThreshold = (ctx.options.minSyntacticThreshold as number) ?? MIN_SYNTACTIC_THRESHOLD;
-    const minSyntacticStatements = (ctx.options.minSyntacticStatements as number) ?? MIN_SYNTACTIC_STATEMENTS;
-    const minParams = (ctx.options.minParams as number) ?? MIN_PARAMS;
-    const minStatements = (ctx.options.minStatements as number) ?? MIN_STATEMENTS;
-    const minLengthRatio = (ctx.options.minLengthRatio as number) ?? MIN_LENGTH_RATIO;
-    const minRouteDistance = (ctx.options.minRouteDistance as number) ?? MIN_ROUTE_DISTANCE;
+    const minSemanticSimilarity = ctx.ruleOption.number("minSemanticSimilarity", MIN_SEMANTIC_SIMILARITY);
+    const minSyntacticThreshold = ctx.ruleOption.number("minSyntacticThreshold", MIN_SYNTACTIC_THRESHOLD);
+    const minSyntacticStatements = ctx.ruleOption.number("minSyntacticStatements", MIN_SYNTACTIC_STATEMENTS);
+    const minParams = ctx.ruleOption.number("minParams", MIN_PARAMS);
+    const minStatements = ctx.ruleOption.number("minStatements", MIN_STATEMENTS);
+    const minLengthRatio = ctx.ruleOption.number("minLengthRatio", MIN_LENGTH_RATIO);
+    const minRouteDistance = ctx.ruleOption.number("minRouteDistance", MIN_ROUTE_DISTANCE);
 
     let semanticPairs = semanticPairsCache.get(ctx.program);
     if (!semanticPairs) {

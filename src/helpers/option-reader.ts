@@ -1,0 +1,74 @@
+/** Checked readers for one rule's `ruleOptions` values, one per shape. Each returns the project's value when it
+ *  has the reader's shape and the default when the key is unset (undefined or null). Any other value throws
+ *  `ruleOptions["<rule>"].<key>: expected …`, which ends the run with a config error. A list or set reader also
+ *  takes a Set or a single element, so `"openSync"` stands for `["openSync"]`. */
+export type OptionReader = {
+  number(key: string, fallback: number): number;
+  string(key: string, fallback: string): string;
+  strings(key: string, fallback: readonly string[]): readonly string[];
+  stringSet(key: string, fallback: ReadonlySet<string>): ReadonlySet<string>;
+  numberSet(key: string, fallback: ReadonlySet<number>): ReadonlySet<number>;
+  /** Pairs such as route-boundary's allowed [from, to] routes; no single-element shorthand, `["a", "b"]` is ambiguous */
+  stringPairs(key: string, fallback: readonly (readonly [string, string])[]): readonly (readonly [string, string])[];
+  /** A map of names to string lists, such as effect-cleanup's setup to cleanup methods; each list takes one name too */
+  stringLists(key: string, fallback: Readonly<Record<string, readonly string[]>>): Readonly<Record<string, readonly string[]>>;
+};
+
+const isUnset = (value: unknown): value is null | undefined => value === undefined || value === null;
+const isString = (value: unknown): value is string => typeof value === "string";
+// NaN and Infinity are no threshold a project can mean
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isStringPair = (value: unknown): value is readonly [string, string] =>
+  Array.isArray(value) && value.length === 2 && value.every(isString);
+
+/** The readers for one rule's `ruleOptions[ruleId]`; the engine builds them once per rule and run */
+export function createOptionReader(ruleId: string, options: Readonly<Record<string, unknown>>): OptionReader {
+  const fail = (path: string, expected: string, value: unknown): never => {
+    throw new Error(`ruleOptions["${ruleId}"].${path}: expected ${expected}, got ${JSON.stringify(value)}`);
+  };
+  // A list, a Set from a TS config, or one element standing for a one-element list
+  const listOf = <T>(path: string, value: unknown, isElement: (item: unknown) => item is T, expected: string): T[] => {
+    let items: unknown[] = [value];
+    if (Array.isArray(value)) items = value;
+    else if (value instanceof Set) items = [...value];
+    return items.every(isElement) ? items : fail(path, expected, value);
+  };
+  return {
+    number: (key, fallback) => {
+      const value = options[key];
+      if (isUnset(value)) return fallback;
+      return isNumber(value) ? value : fail(key, "a number", value);
+    },
+    string: (key, fallback) => {
+      const value = options[key];
+      if (isUnset(value)) return fallback;
+      return isString(value) ? value : fail(key, "a string", value);
+    },
+    strings: (key, fallback) => {
+      const value = options[key];
+      return isUnset(value) ? fallback : listOf(key, value, isString, "a list of strings");
+    },
+    stringSet: (key, fallback) => {
+      const value = options[key];
+      return isUnset(value) ? fallback : new Set(listOf(key, value, isString, "a list of strings"));
+    },
+    numberSet: (key, fallback) => {
+      const value = options[key];
+      return isUnset(value) ? fallback : new Set(listOf(key, value, isNumber, "a list of numbers"));
+    },
+    stringPairs: (key, fallback) => {
+      const value = options[key];
+      if (isUnset(value)) return fallback;
+      const items: unknown[] | undefined = Array.isArray(value) ? value : undefined;
+      return items?.every(isStringPair) ? items : fail(key, "a list of [from, to] string pairs", value);
+    },
+    stringLists: (key, fallback) => {
+      const value = options[key];
+      if (isUnset(value)) return fallback;
+      if (typeof value !== "object" || Array.isArray(value) || value instanceof Set) return fail(key, "a map of names to string lists", value);
+      const lists: Record<string, readonly string[]> = {};
+      for (const [name, list] of Object.entries(value)) lists[name] = listOf(`${key}.${name}`, list, isString, "a string or a list of strings");
+      return lists;
+    },
+  };
+}

@@ -96,8 +96,7 @@ export default defineRule({
     description: "Local constants duplicating exports from central */constants/* files",
   },
   check(ctx) {
-    const option = ctx.options.constantsDir;
-    const constantsDir = typeof option === "string" ? option : CONSTANTS_DIR;
+    const constantsDir = ctx.ruleOption.string("constantsDir", CONSTANTS_DIR);
     let centralMap = centralConstantsCache.get(ctx.program);
     if (!centralMap) {
       centralMap = buildCentralMap(ctx.program, ctx.checker, constantsDir, ctx.projectRoot);

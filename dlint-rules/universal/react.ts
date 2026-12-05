@@ -17,7 +17,7 @@ function isReactHook(call: ts.CallExpression, checker: ts.TypeChecker, name: str
 }
 
 // TypeChecker: call is a React state setter from useState/useReducer destructuring at index 1
-function isReactStateSetterCall(call: ts.CallExpression, checker: ts.TypeChecker, stateHooks: Set<string>): boolean {
+function isReactStateSetterCall(call: ts.CallExpression, checker: ts.TypeChecker, stateHooks: ReadonlySet<string>): boolean {
   const sym = checker.getSymbolAtLocation(call.expression);
   if (!sym?.valueDeclaration) return false;
   const decl = sym.valueDeclaration;
@@ -120,7 +120,7 @@ export default defineRule({
   check(ctx) {
     // JSX parses only in JSX files; hooks and their effects live in .ts files as well
     const jsx = ctx.sourceFile.languageVariant === ts.LanguageVariant.JSX;
-    const stateHooks = ctx.options.stateHooks ? new Set(ctx.options.stateHooks as string[]) : STATE_HOOKS;
+    const stateHooks = ctx.ruleOption.stringSet("stateHooks", STATE_HOOKS);
     const mounted = new Map<ts.Node, Map<string, ts.Identifier[]>>();
 
     ctx.walk((node) => {

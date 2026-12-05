@@ -78,8 +78,8 @@ export default defineRule({
     description: "Syntactic clones: >=92% identical token sequences across files",
   },
   check(ctx) {
-    const minCloneSimilarity = (ctx.options.minCloneSimilarity as number) ?? MIN_CLONE_SIMILARITY;
-    const minStatements = (ctx.options.minStatements as number) ?? MIN_STATEMENTS;
+    const minCloneSimilarity = ctx.ruleOption.number("minCloneSimilarity", MIN_CLONE_SIMILARITY);
+    const minStatements = ctx.ruleOption.number("minStatements", MIN_STATEMENTS);
 
     let clonePairs = clonePairsCache.get(ctx.program);
     if (!clonePairs) {

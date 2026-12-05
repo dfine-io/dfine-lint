@@ -49,12 +49,12 @@ export default defineRule({
     subChecks: 6,
   },
   check(ctx) {
-    const maxDepth = (ctx.options.maxDepth as number) ?? MAX_DEPTH;
-    const maxComplexity = (ctx.options.maxComplexity as number) ?? MAX_COMPLEXITY;
-    const maxStatements = (ctx.options.maxStatements as number) ?? MAX_STATEMENTS;
-    const maxLines = (ctx.options.maxLines as number) ?? MAX_LINES;
-    const maxParams = (ctx.options.maxParams as number) ?? MAX_PARAMS;
-    const maxCallbacks = (ctx.options.maxCallbacks as number) ?? MAX_CALLBACKS;
+    const maxDepth = ctx.ruleOption.number("maxDepth", MAX_DEPTH);
+    const maxComplexity = ctx.ruleOption.number("maxComplexity", MAX_COMPLEXITY);
+    const maxStatements = ctx.ruleOption.number("maxStatements", MAX_STATEMENTS);
+    const maxLines = ctx.ruleOption.number("maxLines", MAX_LINES);
+    const maxParams = ctx.ruleOption.number("maxParams", MAX_PARAMS);
+    const maxCallbacks = ctx.ruleOption.number("maxCallbacks", MAX_CALLBACKS);
 
     ctx.walk((node) => {
       if (!isFunctionNode(node)) return;

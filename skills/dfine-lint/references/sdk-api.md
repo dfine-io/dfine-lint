@@ -45,10 +45,15 @@ export default defineRule({
 | `ctx.insertBefore(node, text)` / `ctx.insertAfter(node, text)` | insert around a node |
 | `ctx.deleteNode(node)` | remove a node; alone on its lines it takes the lines, a lone `if`/loop body becomes `{}` |
 | `ctx.isSubCheckDisabled(id): boolean` | the sub-check is off in this file - skip its work (`config-and-shipping.md` "Severity precedence") |
-| `ctx.options: Record<string, unknown>` | the project's values for this rule's tunables |
+| `ctx.ruleOption.number(key, DEFAULT)`, `.string` | the project's number or string for a tunable |
+| `ctx.ruleOption.strings`, `.stringSet`, `.numberSet` | a list, a set of strings, a set of numbers; one value reads as a list of one |
+| `ctx.ruleOption.stringPairs(key, DEFAULT)` | `[from, to]` string pairs, such as `route-boundary`'s `allowedPairs` |
+| `ctx.ruleOption.stringLists(key, DEFAULT)` | names mapped to string lists, such as `effect-cleanup`'s `cleanupMap` |
+| `ctx.options: Record<string, unknown>` | the raw, unchecked values - read them through `ctx.ruleOption` |
 
 - Prefer `reportAt` over `report` - it derives `line` and `column` from the node.
-- Read every option as `ctx.options.key ?? DEFAULT` - an unset option then behaves as before.
+- Read every option through `ctx.ruleOption` - an unset or `null` key returns the default.
+- Expect any other value of the wrong shape to stop the run with exit 2, naming the rule and key.
 
 ## Advisory and autofix
 
@@ -205,5 +210,5 @@ if (isNullableType(ctx.checker.getTypeAtLocation(node))) { /* ... */ }
 // Avoid - a project's folder special-cased in the rule
 if (filePath.includes("/legacy/")) return;
 // Prefer - a CONFIG default the project overrides via ruleOptions
-const ignored = (ctx.options.ignoredDirs as string[]) ?? IGNORED_DIRS;
+const ignored = ctx.ruleOption.stringSet("ignoredDirs", IGNORED_DIRS);
 ```

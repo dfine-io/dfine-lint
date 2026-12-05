@@ -24,7 +24,7 @@ export default defineRule({
     description: "Missing .returning() on db.insert/update",
   },
   check(ctx) {
-    const drizzleMethods = (ctx.options.drizzleMethods as readonly string[]) ?? DRIZZLE_METHODS;
+    const drizzleMethods = ctx.ruleOption.strings("drizzleMethods", DRIZZLE_METHODS);
     if (!hasDirective(ctx.sourceFile, "use server")) return;
 
     ctx.walk((node) => {

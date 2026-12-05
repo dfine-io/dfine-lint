@@ -39,9 +39,8 @@ export default defineRule({
     description: "UPPER_SNAKE constants outside constants/ directories must be centralized",
   },
   check(ctx) {
-    const trivialNumbers = ctx.options.trivialNumbers ? new Set(ctx.options.trivialNumbers as number[]) : TRIVIAL_NUMBERS;
-    const option = ctx.options.constantsDir;
-    const constantsDir = typeof option === "string" ? option : CONSTANTS_DIR;
+    const trivialNumbers = ctx.ruleOption.numberSet("trivialNumbers", TRIVIAL_NUMBERS);
+    const constantsDir = ctx.ruleOption.string("constantsDir", CONSTANTS_DIR);
     // Same path form as no-duplicated-constants (a mirror, rules stay self-contained); the leading slash matches a root constants/
     const projectPath = "/" + relative(ctx.projectRoot, ctx.sourceFile.fileName).split(sep).join("/");
     if (projectPath.includes(constantsDir)) return;

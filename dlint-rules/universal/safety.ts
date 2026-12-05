@@ -31,7 +31,7 @@ export default defineRule({
     subChecks: 9,
   },
   check(ctx) {
-    const arrayCallbackMethods = ctx.options.arrayCallbackMethods ? new Set(ctx.options.arrayCallbackMethods as string[]) : ARRAY_CALLBACK_METHODS_REQUIRING_RETURN;
+    const arrayCallbackMethods = ctx.ruleOption.stringSet("arrayCallbackMethods", ARRAY_CALLBACK_METHODS_REQUIRING_RETURN);
 
     ctx.walk((node) => {
       const callee = ts.isCallExpression(node) || ts.isNewExpression(node) ? resolveCallee(node, ctx.checker) : undefined;

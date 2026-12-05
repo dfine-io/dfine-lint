@@ -46,9 +46,9 @@ export default defineRule({
     description: "Top-level route boundary isolation",
   },
   check(ctx) {
-    const appDir = (ctx.options.appDir as string) ?? APP_DIR;
-    const allowedTargets = (ctx.options.allowedTargets as string[]) ?? ALLOWED_TARGETS;
-    const allowedPairs = (ctx.options.allowedPairs as [string, string][]) ?? ALLOWED_PAIRS;
+    const appDir = ctx.ruleOption.string("appDir", APP_DIR);
+    const allowedTargets = ctx.ruleOption.strings("allowedTargets", ALLOWED_TARGETS);
+    const allowedPairs = ctx.ruleOption.stringPairs("allowedPairs", ALLOWED_PAIRS);
     const sourceSegs = getSegments(ctx.projectRoot, ctx.sourceFile.fileName);
     const sourceRoute = getTopLevelRoute(sourceSegs, appDir) ?? "";
     if (!sourceRoute) return;

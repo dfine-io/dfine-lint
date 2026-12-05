@@ -28,8 +28,8 @@ export default defineRule({
     description: "No db.transaction() on drizzle-orm's Neon HTTP driver and no per-row DB query in a loop (N+1)",
   },
   check(ctx) {
-    const drizzleMethods = (ctx.options.drizzleMethods as readonly string[]) ?? DRIZZLE_METHODS;
-    const n1Methods = (ctx.options.n1BatchableMethods as readonly string[]) ?? N1_BATCHABLE_METHODS;
+    const drizzleMethods = ctx.ruleOption.strings("drizzleMethods", DRIZZLE_METHODS);
+    const n1Methods = ctx.ruleOption.strings("n1BatchableMethods", N1_BATCHABLE_METHODS);
     ctx.walk((node) => {
       // db.transaction() throws on the Neon HTTP driver; node-postgres, neon-serverless and others support it
       if (

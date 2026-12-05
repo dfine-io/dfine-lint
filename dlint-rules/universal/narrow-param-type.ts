@@ -148,9 +148,9 @@ export default defineRule({
     subChecks: 2,
   },
   check(ctx) {
-    const minProperties = (ctx.options.minProperties as number) ?? MIN_PROPERTIES;
-    const usageThreshold = (ctx.options.usageThreshold as number) ?? USAGE_THRESHOLD;
-    const partialPickMaxFields = (ctx.options.partialPickMaxFields as number) ?? PARTIAL_PICK_MAX_FIELDS;
+    const minProperties = ctx.ruleOption.number("minProperties", MIN_PROPERTIES);
+    const usageThreshold = ctx.ruleOption.number("usageThreshold", USAGE_THRESHOLD);
+    const partialPickMaxFields = ctx.ruleOption.number("partialPickMaxFields", PARTIAL_PICK_MAX_FIELDS);
     ctx.walk((node) => {
       if (
         !isFunctionNode(node) ||

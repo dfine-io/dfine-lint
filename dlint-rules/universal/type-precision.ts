@@ -59,7 +59,7 @@ export default defineRule({
     subChecks: 9,
   },
   check(ctx) {
-    const mutatingArrayMethods = ctx.options.mutatingArrayMethods ? new Set(ctx.options.mutatingArrayMethods as string[]) : MUTATING_ARRAY_METHODS;
+    const mutatingArrayMethods = ctx.ruleOption.stringSet("mutatingArrayMethods", MUTATING_ARRAY_METHODS);
 
     if (ctx.sourceFile.isDeclarationFile) return;
     // Exempt: re-export-only files (UI component wrappers that re-export third-party primitives)

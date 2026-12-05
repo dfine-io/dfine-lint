@@ -25,13 +25,13 @@ const reachCache = new WeakMap<ts.Program, Map<string, ChainResult>>();
 type Walk = { chains: Map<string, ChainResult>; seen: Set<string> }; // chains kept per program, files this walk entered
 
 // A builtin name an installed package resolves (the npm events or buffer polyfill) is that package, not the builtin
-function isServerOnlyRoot(specifier: string, resolved: ts.ResolvedModuleFull | undefined, nextServerApis: Set<string>): boolean {
+function isServerOnlyRoot(specifier: string, resolved: ts.ResolvedModuleFull | undefined, nextServerApis: ReadonlySet<string>): boolean {
   return nextServerApis.has(specifier) || (NODE_BUILTINS.has(specifier) && resolved === undefined);
 }
 
 // DFS: does `filePath` (transitively, via value imports) reach a server-only source?
 // Returns the chain of files to it, or null; "use server" stops the walk (RPC bridge), an entered file answers null.
-function reachesServerOnly(program: ts.Program, filePath: string, walk: Walk, nextServerApis: Set<string>): ChainResult {
+function reachesServerOnly(program: ts.Program, filePath: string, walk: Walk, nextServerApis: ReadonlySet<string>): ChainResult {
   if (walk.chains.has(filePath)) return walk.chains.get(filePath) ?? null;
   if (walk.seen.has(filePath)) return null;
 
@@ -67,8 +67,8 @@ export default defineRule({
     description: "Client modules must not reach server-only modules (value imports)",
   },
   check(ctx) {
+    const nextServerApis = ctx.ruleOption.stringSet("nextServerApis", NEXT_SERVER_APIS);
     if (!hasDirective(ctx.sourceFile, "use client")) return;
-    const nextServerApis = ctx.options.nextServerApis ? new Set(ctx.options.nextServerApis as string[]) : NEXT_SERVER_APIS;
     const fromFile = ctx.sourceFile.fileName;
     let chains = reachCache.get(ctx.program);
     if (!chains) reachCache.set(ctx.program, (chains = new Map()));

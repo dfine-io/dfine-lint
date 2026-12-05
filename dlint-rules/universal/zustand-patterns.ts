@@ -30,7 +30,7 @@ export default defineRule({
     subChecks: 3,
   },
   check(ctx) {
-    const multiFieldMin = (ctx.options.multiFieldMin as number) ?? MULTI_FIELD_MIN;
+    const multiFieldMin = ctx.ruleOption.number("multiFieldMin", MULTI_FIELD_MIN);
 
     ctx.walk((node) => {
       // All three sub-checks judge a call

@@ -231,8 +231,7 @@ export default defineRule({
     subChecks: 4,
   },
   check(ctx) {
-    const stateClusterThreshold =
-      (ctx.options.stateClusterThreshold as number) ?? STATE_CLUSTER_THRESHOLD;
+    const stateClusterThreshold = ctx.ruleOption.number("stateClusterThreshold", STATE_CLUSTER_THRESHOLD);
 
     ctx.walk((node) => {
       if (

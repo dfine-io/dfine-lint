@@ -52,6 +52,7 @@ declare function callee(call: unknown, spec: string): void;
 declare function typePkg(value: unknown, name: string): void;
 declare function error(value: unknown): void;
 declare function db(call: unknown): void;
+declare function option(): void;
 declare const ref: RefObject<number>;
 declare const handle: { select(): unknown; insert(): unknown; update(): unknown; delete(): unknown };
 declare const partial: { select(): unknown };
@@ -74,4 +75,9 @@ export function identities() {
   error(new NotAnError());
   db(handle.select()); // EXPECT: sdk-contract-probe
   db(partial.select());
+}
+
+// option(): a rulesDir rule reads ruleOptions["sdk-contract-probe"].probeLimit through ctx.ruleOption, 3 instead of 1
+export function options() {
+  option(); // EXPECT: sdk-contract-probe
 }

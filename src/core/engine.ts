@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createProgram } from "./program.js";
 import { buildReferenceIndex } from "./reference-index.js";
 import { collectFiles } from "./scanner.js";
+import { createOptionReader } from "../helpers/option-reader.js";
 import type {
   CliOptions,
   LintResult,
@@ -40,10 +41,15 @@ export function lint(
   const referencesAt = performance.now();
   const referencesDir = config.referencesDir ?? ".dlint/references";
 
-  const rules =
+  const selected =
     opts.rules.length > 0
       ? allRules.filter((r) => opts.rules.includes(r.id))
       : allRules;
+  // Each rule's options and their checked readers, built once per run instead of once per file
+  const rules = selected.map((rule) => {
+    const options = config.ruleOptions?.[rule.id] ?? {};
+    return { rule, options, ruleOption: createOptionReader(rule.id, options) };
+  });
 
   let fileCount = 0;
   for (const relPath of files) {
@@ -52,7 +58,7 @@ export function lint(
     if (!sourceFile) continue;
     fileCount++;
 
-    for (const rule of rules) {
+    for (const { rule, options, ruleOption } of rules) {
       if (!severity.runsIn(rule, relPath)) continue;
       const ruleSeverity = severity.of(rule, undefined, relPath);
       // Rules may ask per node, so each sub-check is resolved once per file
@@ -73,7 +79,8 @@ export function lint(
           if (off === undefined) subCheckOff.set(id, (off = severity.of(rule, id, relPath) === "off"));
           return off;
         },
-        options: config.ruleOptions?.[rule.id] ?? {},
+        options,
+        ruleOption,
       } satisfies RuleContext;
       const ruleStart = performance.now();
       rule.check(context);
@@ -89,7 +96,7 @@ export function lint(
   } satisfies LintTimings;
 
   const errorCount = diagnostics.filter((d) => d.severity === "error").length;
-  const checkCount = rules.reduce((sum, r) => sum + (r.meta.subChecks ?? 1), 0);
+  const checkCount = selected.reduce((sum, r) => sum + (r.meta.subChecks ?? 1), 0);
   const fixableCount = diagnostics.filter((d) => !!d.advisory?.fix).length;
   return {
     diagnostics,

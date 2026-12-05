@@ -317,7 +317,7 @@ check(ctx) {
   ctx.sourceFile     // ts.SourceFile: the current file's AST
   ctx.projectRoot    // absolute project root: --path, else the config's directory, else the cwd
   ctx.referenceIndex // which exports are used where (cross-file)
-  ctx.options        // this rule's ruleOptions from the config, read as ctx.options.x ?? DEFAULT
+  ctx.ruleOption     // this rule's ruleOptions, checked: ctx.ruleOption.number("maxDepth", MAX_DEPTH)
   ctx.walk()         // visit every node in the current file
   ctx.reportAt()     // flag a problem at a node; a 4th argument names the sub-check
 }
@@ -461,6 +461,8 @@ export default {
 ```
 
 Each `CONFIG` const maps to a camelCase option key (`MAX_LINES` → `maxLines`, `CONSTANTS_DIR` → `constantsDir`). Options apply across all files and combine freely with `overrides` (severity, file scope) and `groups`.
+
+dlint checks each value against the shape the rule reads. A wrong one stops the run with exit code 2 and names the rule and the key, for example `dlint: ruleOptions["complexity"].maxDepth: expected a number, got "5"`. A list option also takes one value, so `syncIo: "openSync"` reads as `["openSync"]`. The check runs when the rule runs, so a rule that is off or matches no file leaves its options unchecked.
 
 ## CLI
 

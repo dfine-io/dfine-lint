@@ -18,7 +18,7 @@ export default defineRule({
       "No child_process exec()/execSync() with a parameter-derived command (command injection)",
   },
   check(ctx) {
-    const shellMethods = ctx.options.shellMethods ? new Set(ctx.options.shellMethods as string[]) : SHELL_METHODS;
+    const shellMethods = ctx.ruleOption.stringSet("shellMethods", SHELL_METHODS);
     const checker = ctx.checker;
 
     function tracesToParameter(node: ts.Node, seen: Set<ts.Node> = new Set()): boolean {

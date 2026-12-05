@@ -30,8 +30,8 @@ export default defineRule({
   check(ctx) {
     const offLongChain = ctx.isSubCheckDisabled("long-chain");
     const offBarrel = ctx.isSubCheckDisabled("no-barrel-import");
-    const syncIo = ctx.options.syncIo ? new Set(ctx.options.syncIo as string[]) : SYNC_IO;
-    const maxChainDepth = (ctx.options.maxChainDepth as number) ?? MAX_CHAIN_DEPTH;
+    const syncIo = ctx.ruleOption.stringSet("syncIo", SYNC_IO);
+    const maxChainDepth = ctx.ruleOption.number("maxChainDepth", MAX_CHAIN_DEPTH);
     ctx.walk((node) => {
       // regex-in-loop: new RegExp() inside loop, through any alias of the lib's RegExpConstructor
       if (ts.isNewExpression(node) && isInsideLoop(node) &&

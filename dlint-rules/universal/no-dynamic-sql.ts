@@ -93,7 +93,7 @@ export default defineRule({
     description: "No db.execute() with dynamic SQL input",
   },
   check(ctx) {
-    const drizzleMethods = (ctx.options.drizzleMethods as readonly string[]) ?? DRIZZLE_METHODS;
+    const drizzleMethods = ctx.ruleOption.strings("drizzleMethods", DRIZZLE_METHODS);
     ctx.walk((node) => {
       if (
         ts.isCallExpression(node) &&

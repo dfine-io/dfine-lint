@@ -49,7 +49,7 @@ export default defineRule({
     description: "React.cache caller count >= 2",
   },
   check(ctx) {
-    const minCallers = (ctx.options.minCallers as number) ?? MIN_CALLERS;
+    const minCallers = ctx.ruleOption.number("minCallers", MIN_CALLERS);
 
     let callerCounts = callerCountsCache.get(ctx.program);
     if (!callerCounts) {

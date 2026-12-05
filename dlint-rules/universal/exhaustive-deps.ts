@@ -28,8 +28,8 @@ const STABLE_VALUE_HOOKS = new Set(["useRef", "useId"]);
 function isStableHookValue(
   decl: ts.Declaration,
   checker: ts.TypeChecker,
-  stableSetterHooks: Set<string>,
-  stableValueHooks: Set<string>,
+  stableSetterHooks: ReadonlySet<string>,
+  stableValueHooks: ReadonlySet<string>,
 ): boolean {
   // Array destructuring: const [state, setter] = useState(...)
   if (ts.isBindingElement(decl) && ts.isArrayBindingPattern(decl.parent)) {
@@ -145,8 +145,8 @@ function collectCallbackDeps(
   callback: ts.Node,
   componentFn: ts.FunctionLikeDeclaration,
   checker: ts.TypeChecker,
-  stableSetterHooks: Set<string>,
-  stableValueHooks: Set<string>,
+  stableSetterHooks: ReadonlySet<string>,
+  stableValueHooks: ReadonlySet<string>,
 ): Set<string> {
   const deps = new Set<string>();
 
@@ -222,9 +222,9 @@ export default defineRule({
       "useEffect/useCallback/useMemo dependency arrays must include all reactive values",
   },
   check(ctx) {
-    const hooksWithDeps = ctx.options.hooksWithDeps ? new Set(ctx.options.hooksWithDeps as string[]) : HOOKS_WITH_DEPS;
-    const stableSetterHooks = ctx.options.stableSetterHooks ? new Set(ctx.options.stableSetterHooks as string[]) : STABLE_SETTER_HOOKS;
-    const stableValueHooks = ctx.options.stableValueHooks ? new Set(ctx.options.stableValueHooks as string[]) : STABLE_VALUE_HOOKS;
+    const hooksWithDeps = ctx.ruleOption.stringSet("hooksWithDeps", HOOKS_WITH_DEPS);
+    const stableSetterHooks = ctx.ruleOption.stringSet("stableSetterHooks", STABLE_SETTER_HOOKS);
+    const stableValueHooks = ctx.ruleOption.stringSet("stableValueHooks", STABLE_VALUE_HOOKS);
 
     ctx.walk((node) => {
       if (!ts.isCallExpression(node)) return;

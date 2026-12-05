@@ -69,8 +69,7 @@ export default defineRule({
       "No duplicate Zod schema exports — distinct .brand() calls create incompatible types",
   },
   check(ctx) {
-    const ignorePaths =
-      (ctx.options.ignorePaths as string[] | undefined) ?? IGNORE_PATHS;
+    const ignorePaths = ctx.ruleOption.strings("ignorePaths", IGNORE_PATHS);
     const cacheKey = ignorePaths.join("\n");
     let cached = duplicateCache.get(ctx.program);
     if (!cached || cached.key !== cacheKey) {

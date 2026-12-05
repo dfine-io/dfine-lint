@@ -94,11 +94,11 @@ export default defineRule({
     description: "Component forwards props without consuming — use stores or hooks",
   },
   check(ctx) {
+    const minForwarded = ctx.ruleOption.number("minForwarded", MIN_FORWARDED);
+    const minCallbacks = ctx.ruleOption.number("minCallbacks", MIN_CALLBACKS);
+    const maxShallowProps = ctx.ruleOption.number("maxShallowProps", MAX_SHALLOW_PROPS);
     if (ctx.sourceFile.languageVariant !== ts.LanguageVariant.JSX) return;
     const checker = ctx.checker;
-    const minForwarded = (ctx.options.minForwarded as number) ?? MIN_FORWARDED;
-    const minCallbacks = (ctx.options.minCallbacks as number) ?? MIN_CALLBACKS;
-    const maxShallowProps = (ctx.options.maxShallowProps as number) ?? MAX_SHALLOW_PROPS;
 
     ctx.walk((node) => {
       if (!ts.isFunctionDeclaration(node) && !ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;

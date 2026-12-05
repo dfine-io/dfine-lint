@@ -20,7 +20,7 @@ export default defineRule({
     subChecks: 4,
   },
   check(ctx) {
-    const dangerousUrlSchemes = ctx.options.dangerousUrlSchemes ? (ctx.options.dangerousUrlSchemes as string[]) : DANGEROUS_URL_SCHEMES;
+    const dangerousUrlSchemes = ctx.ruleOption.strings("dangerousUrlSchemes", DANGEROUS_URL_SCHEMES);
 
     ctx.walk((node) => {
       // no-prototype-pollution: obj[dynamicKey] = value (only flag user-input keys)

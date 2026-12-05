@@ -24,7 +24,7 @@ export default defineRule({
   },
   check(ctx) {
     const checker = ctx.checker;
-    const fsPathMethods = ctx.options.fsPathMethods ? new Set(ctx.options.fsPathMethods as string[]) : FS_PATH_METHODS;
+    const fsPathMethods = ctx.ruleOption.stringSet("fsPathMethods", FS_PATH_METHODS);
 
     function tracesToParameter(node: ts.Node, seen: Set<ts.Node> = new Set()): boolean {
       if (ts.isIdentifier(node)) {

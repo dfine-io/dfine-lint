@@ -233,6 +233,16 @@ if [ -d "$CLI_ISLAND" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "cli-robustness" ]; }
   guard_case cli-robustness 2 "^dlint:" "$CLI_ISLAND"
 fi
 
+# option-shape: a ruleOptions value of the wrong shape stops the run with exit 2 and a `dlint:` line that
+# names the rule and key; a single name stands for a one-element list (findings checked like a fixture).
+OS_ISLAND="$DIR/option-shape-island"
+if [ -d "$OS_ISLAND" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "option-shape" ]; }; then
+  actual="$( (cd "$OS_ISLAND" && DLINT_OPTION_CASE=single node "$CLI" --config "$OS_ISLAND/dlint.config.ts" --rules performance --files src/x.ts --format json --no-error 2>/dev/null) | finding_lines)"
+  verdict option-shape:single "$(expected_lines "$OS_ISLAND/src/x.ts")" "$actual"
+  DLINT_OPTION_CASE=scalar guard_case option-shape:scalar 2 'ruleOptions\["performance"\]\.maxChainDepth: expected a number' "$OS_ISLAND" --rules performance
+  DLINT_OPTION_CASE=element guard_case option-shape:element 2 'ruleOptions\["performance"\]\.syncIo: expected a list of strings' "$OS_ISLAND" --rules performance
+fi
+
 # config-guard: a tsconfig that gives no reliable file set must stop the run with exit 2 and a friendly
 # `dlint:` line, never lint silently. Only an error inside compilerOptions (e.g. an option only a newer
 # TypeScript knows) warns and lints on. Each case picks a tsconfig in cli-error-island through
