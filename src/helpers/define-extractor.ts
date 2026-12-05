@@ -1,11 +1,11 @@
 import type { ExtractorDefinition, ExtractorContext, DashboardAdapter } from "../types.js";
 
-interface DefineExtractorOptions<T> {
+type DefineExtractorOptions<T> = {
   id: string;
   name: string;
   extract: (ctx: ExtractorContext) => T[];
   dashboard?: DashboardAdapter<T>;
-}
+};
 
 export function defineExtractor<T>(opts: DefineExtractorOptions<T>): ExtractorDefinition {
   return {

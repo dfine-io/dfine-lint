@@ -9,17 +9,17 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-interface SecretPattern {
+type SecretPattern = {
   id: string;
   description: string;
   regex: string;
   examples?: { match?: string[]; noMatch?: string[] };
-}
-interface SecretDb {
+};
+type SecretDb = {
   version: string;
   denylist?: string[];
   patterns: SecretPattern[];
-}
+};
 
 function loadPatternDb(): {
   patterns: { id: string; description: string; re: RegExp }[];

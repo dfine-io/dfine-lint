@@ -3,14 +3,14 @@ import { resolveGroups } from "./groups.js";
 
 type Setting = Severity | "off";
 
-export interface SeverityPolicy {
+export type SeverityPolicy = {
   // The severity of a rule's finding, or of one of its sub-checks, in one file or (no file) globally
   of: (rule: RuleDefinition, subCheck?: string, file?: string) => Setting;
   // Whether the rule, or a sub-check the config names, is on in this file (or, without a file, globally)
   runsIn: (rule: RuleDefinition, file?: string) => boolean;
   // Whether any setting turns the rule, or one of its sub-checks, on in at least one file
   everEnabled: (rule: RuleDefinition) => boolean;
-}
+};
 
 // An id with its rule part as the rule's id: a rule in a rulesDir subfolder is also named by its path there
 function canonicalId(id: string, aliases: ReadonlyMap<string, string>): string {

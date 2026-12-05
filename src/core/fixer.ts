@@ -2,11 +2,11 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import type { Diagnostic, TextChange } from "../types.js";
 
-export interface FixResult {
+export type FixResult = {
   readonly file: string;
   readonly applied: number;
   readonly skipped: number;
-}
+};
 
 export function applyFixes(
   diagnostics: readonly Diagnostic[],

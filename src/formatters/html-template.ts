@@ -487,7 +487,7 @@ function extractRoute(filePath: string): string {
 
 // === Rich Prompt System ===
 
-interface RuleAnalysis {
+type RuleAnalysis = {
   ruleId: string;
   category: string;
   description: string;
@@ -496,7 +496,7 @@ interface RuleAnalysis {
   subChecks: { pattern: string; count: number }[];
   topFiles: { path: string; shortName: string; count: number }[];
   allFilePaths: string[];
-}
+};
 
 function analyzeRule(
   ruleId: string,

@@ -86,7 +86,7 @@ export function isFromPackage(
 }
 
 /** The function a call, `new` or tagged template invokes, through aliases and member access */
-export interface ResolvedCallee {
+export type ResolvedCallee = {
   /** The alias-resolved symbol: `import { useState as s }` and `React.useState` both reach react's useState */
   readonly symbol: ts.Symbol;
   /** The declared name, never the local spelling; a default export reads its declaration's name */
@@ -99,7 +99,7 @@ export interface ResolvedCallee {
   readonly moduleName: string | undefined;
   /** A top-level global of the lib or a package (script .d.ts, `declare global`); members and project code are not */
   readonly global: boolean;
-}
+};
 
 // A top-level declaration of a script file (the TS lib, a global .d.ts) or of a `declare global` block
 function isGlobalDeclaration(decl: ts.Node): boolean {

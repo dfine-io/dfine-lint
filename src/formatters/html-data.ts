@@ -11,38 +11,38 @@ import type {
 
 // === ReportData: typed bridge Node.js → Browser ===
 
-export interface ScoreCard {
+export type ScoreCard = {
   label: string;
   value: number;
   total: number;
   pct: number;
   source: string;
-}
+};
 
-export interface GapItem {
+export type GapItem = {
   action: string;
   file: string;
   issue: string;
   severity: GapSeverity;
   fixHint: string;
   reference: string;
-}
+};
 
-interface PromptBlock {
+type PromptBlock = {
   id: string;
   title: string;
   gapCount: number;
   prompt: string;
-}
-export interface FindingGroup {
+};
+export type FindingGroup = {
   ruleId: string;
   category: string;
   description: string;
   count: number;
   isWarningOnly: boolean;
-}
+};
 
-export interface ReportData {
+export type ReportData = {
   meta: { generatedAt: string; projectPath: string };
   scores: ScoreCard[];
   findingsByRule: FindingGroup[];
@@ -56,22 +56,22 @@ export interface ReportData {
     actions: number;
     fixable: number;
   };
-}
+};
 
-interface FileFinding {
+type FileFinding = {
   rule: string;
   category: string;
   severity: Severity;
   message: string;
   line: number;
-}
+};
 
-export interface FileFindings {
+export type FileFindings = {
   file: string;
   findings: FileFinding[];
   errorCount: number;
   warningCount: number;
-}
+};
 
 // === Generic adapter evaluation — zero project-specific logic ===
 

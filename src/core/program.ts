@@ -52,13 +52,13 @@ export function hasDirective(sourceFile: ts.SourceFile, directive: string): bool
   return false;
 }
 
-export interface ExportedFunction {
+export type ExportedFunction = {
   name: ts.Identifier;
   node: ts.Node;
   func: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
   body: ts.ConciseBody | undefined;
   parameters: ts.NodeArray<ts.ParameterDeclaration>;
-}
+};
 
 export function getExportedFunctions(
   sf: ts.SourceFile,
