@@ -12,7 +12,8 @@ export default defineRule({
     description: "Usage of @deprecated symbols",
   },
   check(ctx) {
-    function isDeprecated(node: ts.Identifier): string | null {
+    // The @deprecated note of the symbol a name reads, "" for a bare tag, null when it is not deprecated
+    function deprecationNote(node: ts.Identifier): string | null {
       const rawSymbol = valueSymbolOf(node, ctx.checker);
       const symbol = rawSymbol ? resolveSymbol(ctx.checker, rawSymbol) : null;
       if (!symbol) return null;
@@ -21,7 +22,7 @@ export default defineRule({
       // A reference cannot pick an overload: it is deprecated only when every declaration is
       const tags = (symbol.declarations ?? []).map((d) => ts.getJSDocDeprecatedTag(d));
       const tag = tags.length > 0 && tags.every((t) => t !== undefined) ? tags[0] : undefined;
-      const result = tag ? ts.getTextOfJSDocComment(tag.comment) || "deprecated" : null;
+      const result = tag ? (ts.getTextOfJSDocComment(tag.comment) ?? "") : null;
       deprecatedCache.set(symbol, result);
       return result;
     }
@@ -40,17 +41,17 @@ export default defineRule({
       ) !== undefined;
     }
 
-    function reportDeprecated(node: ts.Node, name: string, reason: string): void {
-      ctx.reportAt(node, `Replace deprecated '${name}'${reason !== "deprecated" ? `: ${reason}` : ""}`, {
+    function reportDeprecated(node: ts.Node, name: string, note: string): void {
+      ctx.reportAt(node, `Replace deprecated '${name}'${note ? `: ${note}` : ""}`, {
         action: "replace-deprecated",
         pattern: "Use the recommended replacement from the deprecation notice",
       });
     }
 
     function check(node: ts.Identifier, name: string): void {
-      const reason = isDeprecated(node);
+      const note = deprecationNote(node);
       // The deprecation test hits a per-symbol cache; the ancestor walk only runs for a deprecated hit
-      if (reason && !isInOwnDeclaration(node)) reportDeprecated(node, name, reason);
+      if (note !== null && !isInOwnDeclaration(node)) reportDeprecated(node, name, note);
     }
 
     ctx.walk((node) => {
@@ -64,7 +65,7 @@ export default defineRule({
         // A call node has no symbol: test the callee, so a deprecated function may call itself
         if (isInOwnDeclaration(callee)) return;
         const name = ts.isIdentifier(callee) || ts.isPrivateIdentifier(callee) ? callee.text : "call";
-        reportDeprecated(node, name, ts.getTextOfJSDocComment(depTag.comment) || "deprecated");
+        reportDeprecated(node, name, ts.getTextOfJSDocComment(depTag.comment) ?? "");
         return;
       }
       if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) {

@@ -75,6 +75,7 @@ export type FileFindings = {
 
 // === Generic adapter evaluation — zero project-specific logic ===
 
+// ExtractorDefinition erases the adapter to unknown; defineExtractor<T> typed it, so an object here is that adapter
 function asDashboard(d: unknown): DashboardAdapter | undefined {
   if (!d || typeof d !== "object") return undefined;
   return d;
@@ -97,7 +98,7 @@ function evaluateGaps(
         const nv = db.nodeView;
         const name = nv
           ? nv.label(item)
-          : String((item as Record<string, unknown>).functionName ?? ext.id);
+          : String((typeof item === "object" && item !== null && "functionName" in item ? item.functionName : undefined) ?? ext.id);
         const file = nv ? (nv.filePath(item).split("/").pop() ?? "") : "";
         gaps.push({
           action: name,
@@ -256,8 +257,11 @@ export function buildReportData(
     pct: cleanPct,
     source: "Files with zero errors",
   });
-  const tagItems = (extract.extractors["function-tags"]?.items ??
-    []) as FunctionTag[];
+  // Items arrive as unknown[]; the tag scores read only each item's tags
+  const hasTags = (item: unknown): item is Pick<FunctionTag, "tags"> =>
+    typeof item === "object" && item !== null && "tags" in item &&
+    Array.isArray(item.tags) && item.tags.every((tag: unknown) => typeof tag === "string");
+  const tagItems = (extract.extractors["function-tags"]?.items ?? []).filter(hasTags);
   if (tagItems.length > 0) {
     const allTags = [...new Set(tagItems.flatMap((a) => a.tags))];
     for (const tag of allTags) {

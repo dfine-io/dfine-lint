@@ -195,16 +195,8 @@ export default defineRule({
         const boolStates = states.filter((d) => isBooleanType(d.stateType));
         const nonDomRefs = refs.filter((r) => !isDomRef(r));
         if (boolStates.length > 0 && nonDomRefs.length > 0) {
-          const setterSymbols = new Set<ts.Symbol>();
-          for (const bs of boolStates) {
-            const s = getSetterSymbol(bs, ctx.checker);
-            if (s) setterSymbols.add(s);
-          }
-          const refSymbols = new Set<ts.Symbol>();
-          for (const r of nonDomRefs) {
-            const s = getRefSymbol(r, ctx.checker);
-            if (s) refSymbols.add(s);
-          }
+          const setterSymbols = new Set(boolStates.flatMap((bs) => getSetterSymbol(bs, ctx.checker) ?? []));
+          const refSymbols = new Set(nonDomRefs.flatMap((r) => getRefSymbol(r, ctx.checker) ?? []));
           if (
             setterSymbols.size > 0 &&
             refSymbols.size > 0 &&

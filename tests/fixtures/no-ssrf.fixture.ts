@@ -56,6 +56,15 @@ export async function proxyUrl(url: string) {
   return fetch(new URL(url)); // EXPECT: no-ssrf
 }
 
+// POSITIVE: a whole-value conversion through a local const, behind a cast, nested, and read by property
+export async function proxyConverted(url: string) {
+  const target = new URL(url);
+  await fetch(target); // EXPECT: no-ssrf
+  await fetch(String(url) as string); // EXPECT: no-ssrf
+  await fetch(new URL(String(url))); // EXPECT: no-ssrf
+  return fetch(new URL(url).href); // EXPECT: no-ssrf
+}
+
 // NEGATIVE: a lib call inside the URL ends the trace, the host stays fixed
 export async function search(q: string) {
   return fetch("https://api.example.com/search?q=" + encodeURIComponent(q));

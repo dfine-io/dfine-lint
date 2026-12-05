@@ -1,4 +1,4 @@
-// Flags naming convention violations: shadowing restricted names (undefined, NaN, Infinity)
+// Flags naming convention violations: shadowing restricted names (undefined, NaN, Infinity, eval, arguments)
 // and label names shadowing variables.
 import ts from "typescript";
 import { defineRule } from "@dfine-io-gmbh/dlint";
@@ -13,7 +13,7 @@ export default defineRule({
   },
   check(ctx) {
     ctx.walk((node) => {
-      // no-shadow-restricted-names — shadowing undefined, NaN, Infinity
+      // no-shadow-restricted-names — shadowing one of RESTRICTED_NAMES
       if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isFunctionDeclaration(node)) &&
           node.name && ts.isIdentifier(node.name)) {
         if (RESTRICTED_NAMES.has(node.name.text)) {

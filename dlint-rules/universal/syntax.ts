@@ -13,8 +13,8 @@ export default defineRule({
     ctx.walk((node) => {
       // 1. no-var — var → let/const
       if (ts.isVariableStatement(node)) {
-        const flags = node.declarationList.flags;
-        if (!(flags & ts.NodeFlags.Let) && !(flags & ts.NodeFlags.Const)) {
+        // BlockScoped covers let, const, using and await using
+        if (!(node.declarationList.flags & ts.NodeFlags.BlockScoped)) {
           // Skip ambient declarations (declare global / declare module)
           if (ts.findAncestor(node.parent, ts.isModuleDeclaration)) return;
           ctx.reportAt(node, "Use let or const instead of var", {
@@ -33,8 +33,7 @@ export default defineRule({
           // Any write counts: plain or compound assignment, ++/--, a destructuring element or a for-in/of head
           const isWritten = (n: ts.Node): boolean =>
             (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === sym) || (ts.forEachChild(n, isWritten) ?? false);
-          const block = decl.parent?.parent?.parent;
-          if (block && isWritten(block)) continue;
+          if (isWritten(decl.parent.parent.parent)) continue;
           // Safe: reassignment already ruled out. Fix only a single-declaration list (the
           // let/const keyword is shared, so `let a, b` cannot flip just one to const).
           ctx.reportAt(decl, "Use const — variable is never reassigned", {
@@ -118,9 +117,7 @@ export default defineRule({
           action: "use-numeric-literal",
           pattern: "Use a numeric literal (0b1010) instead of parseInt('1010', 2)",
           reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Lexical_grammar",
-          ...(canFix && firstArg && ts.isStringLiteral(firstArg)
-            ? { fix: ctx.createFix(node, prefix + firstArg.text) }
-            : {}),
+          ...(canFix ? { fix: ctx.createFix(node, prefix + firstArg.text) } : {}),
         });
       }
 

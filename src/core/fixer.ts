@@ -37,7 +37,7 @@ export function applyFixes(
       continue;
     }
     // A fix lands whole or not at all: bottom-up by its first change, skipped when it reaches an accepted one
-    const firstStart = (fix: TextChange[]): number => Math.min(...fix.map((c) => c.start));
+    const firstStart = (fix: readonly TextChange[]): number => Math.min(...fix.map((c) => c.start));
     const sorted = [...fixes].sort((a, b) => firstStart(b) - firstStart(a));
     const accepted: TextChange[] = [];
     let applied = 0;

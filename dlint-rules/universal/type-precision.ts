@@ -62,8 +62,7 @@ export default defineRule({
 
     if (ctx.sourceFile.isDeclarationFile) return;
     // Exempt: re-export-only files (UI component wrappers that re-export third-party primitives)
-    const sf = ctx.sourceFile;
-    if (sf.statements.every(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isExportAssignment(s))) return;
+    if (ctx.sourceFile.statements.every(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isExportAssignment(s))) return;
 
     ctx.walk((node) => {
       // Sub-check 1: partial-to-pick — Partial<T> with known-key object literal
@@ -225,11 +224,10 @@ export default defineRule({
         !isTypeRefNamed(node.type, "Record", ctx.checker)
       ) {
         const parent = node.parent;
-        const typeNode = node.type;
         if (ts.isVariableDeclarationList(parent) &&
             parent.flags & ts.NodeFlags.Const) {
           // getTypeFromTypeNode: annotation type (as written) vs inferred type
-          const annotatedType = ctx.checker.getTypeFromTypeNode(typeNode);
+          const annotatedType = ctx.checker.getTypeFromTypeNode(node.type);
           const inferredType = ctx.checker.getTypeAtLocation(node.initializer);
           // Skip if inferred type is wider than annotated (satisfies would fail)
           if (!ctx.checker.isTypeAssignableTo(inferredType, annotatedType)) return;

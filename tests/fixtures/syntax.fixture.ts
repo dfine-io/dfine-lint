@@ -7,6 +7,11 @@ export function useVar() {
   return legacy;
 }
 
+export function useUsing() {
+  using res = { [Symbol.dispose]() {} }; // NEGATIVE: using is block-scoped, no var
+  return res;
+}
+
 export function useLet() {
   let fixed = 1; // EXPECT: syntax
   return fixed;
