@@ -193,8 +193,10 @@ export default defineRule({
           op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
         if (isEquality && ts.isIdentifier(node.left) && isNullishValue(node.right, ctx.checker)) {
           const leftType = ctx.checker.getTypeAtLocation(node.left);
-          // A type parameter answers through its constraint, and an unconstrained one may hold anything
-          const operandType = leftType.isTypeParameter() ? (leftType.getConstraint() ?? ctx.checker.getUnknownType()) : leftType;
+          // A generic operand (T, or Awaited<T> & {} after a null check) answers through its base constraint,
+          // and one without a constraint may hold anything
+          const isGeneric = (leftType.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.UnionOrIntersection)) !== 0;
+          const operandType = isGeneric ? (ctx.checker.getBaseConstraintOfType(leftType) ?? ctx.checker.getUnknownType()) : leftType;
           // Redundant only when null AND undefined are both unassignable; any and unknown accept both
           const nullAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getNullType(), operandType);
           const undefinedAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getUndefinedType(), operandType);

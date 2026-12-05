@@ -23,6 +23,12 @@ export const redundantVoid = n !== void 0; // EXPECT: type-precision
 export function guardsGeneric<T>(x: T): boolean {
   return x !== undefined;
 }
+// NEGATIVE: a generic narrowed by a null check (Awaited<T> & ({} | undefined)) may still be undefined
+export async function guardsNarrowedGeneric<T>(fn: () => Promise<T | null>): Promise<T | null> {
+  const data = await fn();
+  if (data === null || data === undefined) return null;
+  return data;
+}
 
 export const cfg: Cfg = { x: 1, y: 2 }; // EXPECT: type-precision
 
