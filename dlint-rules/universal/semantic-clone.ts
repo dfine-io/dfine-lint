@@ -21,23 +21,24 @@ const MIN_SYNTACTIC_THRESHOLD = 0.92;
 const MIN_SYNTACTIC_STATEMENTS = 10;
 const SYNTACTIC_ROUTE_DISTANCE = 2;
 const MIN_PARAMS = 1;
+// tokenizeFile yields blocks of 5+ statements only, so a lower value has no effect
 const MIN_STATEMENTS = 5;
 const MIN_LENGTH_RATIO = 0.4;
 const MIN_ROUTE_DISTANCE = 2;
 // ===========================================================================
 
 type FnEntry = {
-  paramTypes: ts.Type[];
-  returnType: ts.Type;
-  block: TokenizedBlock;
+  readonly paramTypes: readonly ts.Type[];
+  readonly returnType: ts.Type;
+  readonly block: TokenizedBlock;
 };
 
 type SemanticPair = {
-  aFile: string;
-  aName: string;
-  bFile: string;
-  bName: string;
-  similarity: number;
+  readonly aFile: string;
+  readonly aName: string;
+  readonly bFile: string;
+  readonly bName: string;
+  readonly similarity: number;
 };
 
 function areDifferentRoutes(fileA: string, fileB: string, minRouteDistance: number): boolean {

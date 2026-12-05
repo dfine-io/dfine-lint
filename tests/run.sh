@@ -192,6 +192,8 @@ fi
 # options: prove `ruleOptions` changes a rule's behavior without copying the rule. The 8-line sample
 # trips max-file-lines ONLY because the config sets ruleOptions.max-file-lines.maxLines = 5 (its
 # default 300 would not). max-file-lines is opinionated (off by default) so the group is enabled.
+# effect-cleanup reads a single cleanup name, and semantic-clone with minRouteDistance 3 keeps twins
+# two folders apart that syntactic-clone drops as different routes.
 OPT_CFG="$DIR/options-island.dlint.config.ts"
 OPT_FILE="options-island/src/sample.ts"
 if [ -f "$OPT_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "options" ]; }; then
