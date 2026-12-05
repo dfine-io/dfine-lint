@@ -56,25 +56,26 @@ function isObjectWithSafeProperties(
 ): boolean {
   if (!(type.flags & ts.TypeFlags.Object) || (isTypeReference(type) && isLibraryType(type))) return false;
   const props = type.getProperties();
-  if (props.length === 0) return true;
   return props.every((prop) => {
     const propType = checker.getTypeOfSymbol(prop);
     return isLeafSafe(propType, checker);
   });
 }
 
+// Real params nest lib types a few levels; deeper counts as safe, as every lib type did before,
+// so a recursive or expanding alias (Deep<T> = T | Deep<T[]>[]) ends here
+const MAX_TYPE_ARGUMENT_DEPTH = 5;
+
 // Recursively check if a type is safe: primitive, branded, or a lib type whose type arguments are safe
-function isLeafSafe(type: ts.Type, checker: ts.TypeChecker, seen: Set<ts.Type> = new Set()): boolean {
-  // A recursive alias (Json = string | Json[]) is safe when its other members are
-  if (seen.has(type)) return true;
-  seen.add(type);
+function isLeafSafe(type: ts.Type, checker: ts.TypeChecker, depth = 0): boolean {
   const resolved = checker.getNonNullableType(type);
   if (resolved.flags & PRIMITIVE_FLAGS) return true;
   if (isBrandedType(resolved)) return true;
   // Array<Line> carries the caller's data, Array<string> and Headers do not
-  if (isLibraryType(resolved)) return typeArgumentsOf(resolved, checker).every((t) => isLeafSafe(t, checker, seen));
+  if (isLibraryType(resolved))
+    return depth >= MAX_TYPE_ARGUMENT_DEPTH || typeArgumentsOf(resolved, checker).every((t) => isLeafSafe(t, checker, depth + 1));
   if (resolved.isUnion())
-    return resolved.types.every((t) => isLeafSafe(t, checker, seen));
+    return resolved.types.every((t) => isLeafSafe(t, checker, depth));
   return false;
 }
 

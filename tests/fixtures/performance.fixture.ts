@@ -27,6 +27,12 @@ export function pushInMap() {
   arr.map((x) => out.push(x)); // EXPECT: performance
 }
 
+// NEGATIVE: a push inside an object method belongs to that method, not to the map callback
+export function pushInMethod() {
+  const out: number[] = [];
+  return arr.map((x) => ({ add() { out.push(x); } }));
+}
+
 // NEGATIVE: push() on a project queue is no array mutation
 declare const queue: { push(x: number): void };
 export const queued = arr.map((x) => queue.push(x));

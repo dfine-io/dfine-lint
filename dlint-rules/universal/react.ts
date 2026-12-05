@@ -61,10 +61,11 @@ function isSafeSetStateArg(arg: ts.Expression): boolean {
     || arg.kind === ts.SyntaxKind.NullKeyword;
 }
 
-// Check if node is inside a nested function form (an object method or accessor too) below the callback boundary
-function isInsideNestedClosure(node: ts.Node, boundary: ts.Node): boolean {
-  const found = ts.findAncestor(node.parent, (n) => (n === boundary ? "quit" : ts.isFunctionLike(n)));
-  return found !== undefined;
+// JSX in parentheses or in a ternary branch (cond ? <A /> : <B />); a parenthesized number is none
+function isJsxResult(expr: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(expr)) return isJsxResult(expr.expression);
+  if (ts.isConditionalExpression(expr)) return isJsxResult(expr.whenTrue) || isJsxResult(expr.whenFalse);
+  return ts.isJsxElement(expr) || ts.isJsxSelfClosingElement(expr) || ts.isJsxFragment(expr);
 }
 
 // Check if setState call is guarded (safe constant arg or arg references dependency symbols)
@@ -138,11 +139,7 @@ export default defineRule({
       ) {
         // Check if this is a component (returns JSX) inside another component
         const isJsxReturn = node.body && ts.isBlock(node.body)
-          ? node.body.statements.some((s) =>
-              ts.isReturnStatement(s) && s.expression &&
-              (ts.isJsxElement(s.expression) || ts.isJsxSelfClosingElement(s.expression) ||
-                ts.isJsxFragment(s.expression) || ts.isParenthesizedExpression(s.expression))
-            )
+          ? node.body.statements.some((s) => ts.isReturnStatement(s) && !!s.expression && isJsxResult(s.expression))
           : false;
 
         if (isJsxReturn) {
@@ -170,14 +167,15 @@ export default defineRule({
       if (ts.isCallExpression(node) && node.arguments.length > 0 && isReactHook(node, ctx.checker, "useEffect")) {
         const [callback, depsArg] = node.arguments;
         if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
-          const cb = callback;
           const isEmptyDeps = depsArg && ts.isArrayLiteralExpression(depsArg) && depsArg.elements.length === 0;
 
           // Collect dep symbols for prop-sync detection (symbol identity, not name strings)
           const depSymbols = new Set<ts.Symbol>();
           if (depsArg && ts.isArrayLiteralExpression(depsArg)) {
             for (const el of depsArg.elements) {
-              const target = ts.isPropertyAccessExpression(el) ? el.expression : el;
+              // The root of a dependency path: props in [props.user.id]
+              let target: ts.Expression = el;
+              while (ts.isPropertyAccessExpression(target)) target = target.expression;
               if (ts.isIdentifier(target)) {
                 const sym = ctx.checker.getSymbolAtLocation(target);
                 if (sym) depSymbols.add(sym);
@@ -185,11 +183,13 @@ export default defineRule({
             }
           }
 
-          if (callback.body && ts.isBlock(callback.body)) {
+          if (ts.isBlock(callback.body)) {
             const body = callback.body;
             function checkSetState(n: ts.Node): void {
+              // A setter in a nested function form, object methods and accessors too, runs later
+              if (ts.isFunctionLike(n)) return;
               if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && isReactStateSetterCall(n, ctx.checker, stateHooks)) {
-                if (!isEmptyDeps && !isInsideNestedClosure(n, cb) && !isGuardedSetState(n, depSymbols, ctx.checker) && !isBehindCondition(n, body)) {
+                if (!isEmptyDeps && !isGuardedSetState(n, depSymbols, ctx.checker) && !isBehindCondition(n, body)) {
                   ctx.reportAt(n, `Guard ${n.expression.text}() in useEffect with condition or move to event handler`, { action: "guard-setState", pattern: "Add guard condition or move to event handler" });
                 }
               }
@@ -207,7 +207,7 @@ export default defineRule({
           (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
           (ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0
         ) {
-          if (callback.body && ts.isBlock(callback.body)) {
+          if (ts.isBlock(callback.body)) {
             const hasCleanup = callback.body.statements.some((s) => ts.isReturnStatement(s));
             if (!hasCleanup && !hasAbortGuard(callback.body, ctx.checker)) {
               ctx.reportAt(callback, "Add cleanup function to async useEffect -- return abort controller", { action: "add-abort-controller", pattern: "const ctrl = new AbortController(); return () => ctrl.abort();" });

@@ -4,15 +4,6 @@
 import ts from "typescript";
 import { defineRule, isInsideLoop, isSameReference, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
-function isDescendantOf(child: ts.Node, ancestor: ts.Node): boolean {
-  let current = child.parent;
-  while (current) {
-    if (current === ancestor) return true;
-    current = current.parent;
-  }
-  return false;
-}
-
 // A literal written in the source (1, -1, 1n, "a"); a name or call whose type is a literal is no literal value
 function isLiteralValue(node: ts.Node): boolean {
   if (ts.isParenthesizedExpression(node)) return isLiteralValue(node.expression);
@@ -49,14 +40,11 @@ function nodesReferSameSymbol(
   const typeA = checker.getTypeAtLocation(a);
   const typeB = checker.getTypeAtLocation(b);
   if (typeA.isLiteral() && typeB.isLiteral()) {
-    // BigInt literals: PseudoBigInt has negative + base10Value components
-    if (typeA.flags & ts.TypeFlags.BigIntLiteral) {
-      const valA = (typeA as ts.BigIntLiteralType).value;
-      const valB = (typeB as ts.BigIntLiteralType).value;
-      return valA.negative === valB.negative && valA.base10Value === valB.base10Value;
-    }
-    // string/number: direct value compare
-    return typeA.value === typeB.value;
+    const valA = typeA.value;
+    const valB = typeB.value;
+    // BigInt literals carry a PseudoBigInt object: a sign and base-10 digits; string and number compare directly
+    if (typeof valA === "object" && typeof valB === "object") return valA.negative === valB.negative && valA.base10Value === valB.base10Value;
+    return valA === valB;
   }
   return false;
 }
@@ -96,11 +84,9 @@ export default defineRule({
         ts.isBlock(node.statement)
       ) {
         const block = node.statement;
-        if (block.statements.length > 0) {
-          const first = block.statements[0];
-          if (first && (ts.isReturnStatement(first) || ts.isThrowStatement(first) || ts.isBreakStatement(first))) {
-            ctx.reportAt(node, "Remove single-iteration loop -- first statement terminates", { action: "remove-single-iteration-loop", pattern: "if (condition) { return ... } instead of loop" });
-          }
+        const first = block.statements[0];
+        if (first && (ts.isReturnStatement(first) || ts.isThrowStatement(first) || ts.isBreakStatement(first))) {
+          ctx.reportAt(node, "Remove single-iteration loop -- first statement terminates", { action: "remove-single-iteration-loop", pattern: "if (condition) { return ... } instead of loop" });
         }
       }
 
@@ -193,10 +179,12 @@ export default defineRule({
         const fnBody = node.body;
         function scanCapture(n: ts.Node): void {
           if (capturesMutable) return;
-          if (ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n.parent)) {
+          // A property name is no capture, its receiver (i in i.toFixed()) is
+          if (ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) {
             const sym = valueSymbolOf(n, ctx.checker);
-            if (sym?.valueDeclaration && !isDescendantOf(sym.valueDeclaration, node)) {
-              const declParent = sym.valueDeclaration.parent;
+            const decl = sym?.valueDeclaration;
+            if (decl && !ts.findAncestor(decl.parent, (a) => a === node)) {
+              const declParent = decl.parent;
               if (ts.isVariableDeclarationList(declParent) && (declParent.flags & ts.NodeFlags.Let)) {
                 capturesMutable = true;
                 return;

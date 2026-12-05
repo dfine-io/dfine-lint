@@ -87,6 +87,8 @@ export default defineRule({
             }
             return;
           }
+          // A push inside an object method, accessor or nested declaration belongs to that function
+          if (ts.isFunctionLike(current)) return;
           current = current.parent;
         }
       }

@@ -42,6 +42,13 @@ export async function tagAll(ids: string[], labels: { names: Record<string, stri
   return [ids.length, labels.names, value];
 }
 
+// NEGATIVE: expanding generic aliases of primitives end at the depth cap instead of overflowing the stack
+type Deep<T> = T | Array<Deep<T[]>>;
+type Wide<T> = T | Promise<Wide<Array<T>>> | Map<string, Wide<Set<T>>>;
+export async function expand(deep: Deep<string>, wide: Wide<number>) {
+  return [deep, wide];
+}
+
 // NEGATIVE: primitive param (not user-constructible)
 export async function byId(id: string) {
   return id;

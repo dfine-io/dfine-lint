@@ -142,6 +142,13 @@ export function loopFunc() {
   }
   return fns;
 }
+export function loopFuncMember() {
+  const fns: Array<() => string> = [];
+  for (let i = 0; i < 3; i++) {
+    fns.push(() => i.toFixed()); // EXPECT: correctness
+  }
+  return fns;
+}
 export function loopFuncShorthand() {
   const fns: Array<() => { i: number }> = [];
   for (let i = 0; i < 3; i++) {

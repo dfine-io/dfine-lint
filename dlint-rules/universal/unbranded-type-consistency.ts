@@ -151,8 +151,9 @@ export default defineRule({
     };
     const erasureOn = !ctx.isSubCheckDisabled("brand-erasure");
     // Once one file built the program-wide index, every later file reads it without the scan
-    if (erasureOn && !inflowCache.has(ctx.program)) scan(ctx.sourceFile);
-    const inflows = erasureOn && (fileHasTarget || inflowCache.has(ctx.program)) ? collectInflows(ctx.program, ctx.checker) : undefined;
+    const indexed = inflowCache.has(ctx.program);
+    if (erasureOn && !indexed) scan(ctx.sourceFile);
+    const inflows = erasureOn && (indexed || fileHasTarget) ? collectInflows(ctx.program, ctx.checker) : undefined;
     ctx.walk((node) => {
       // --- Sub-check: brand-erasure — every observed value carries one brand, the annotation says string ---
       const flow = inflows?.get(node);

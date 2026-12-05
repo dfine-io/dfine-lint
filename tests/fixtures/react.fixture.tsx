@@ -1,6 +1,31 @@
 // react — nested-component, async-effect-no-cleanup (race), <button> without type.
 import React, { useEffect, useState } from "react";
 
+// NEGATIVE: a helper returning a parenthesized value is no component
+export function Totals({ a, b }: { a: number; b: number }) {
+  const sum = () => {
+    return (a + b);
+  };
+  return <span>{sum()}</span>;
+}
+
+// POSITIVE: a component returning a ternary of elements, defined inside render
+export function Switcher({ on }: { on: boolean }) {
+  const View = () => { // EXPECT: react
+    return on ? <b /> : <i />;
+  };
+  return <View />;
+}
+
+// NEGATIVE: a setter fed from a deep dependency path syncs that dependency
+export function DeepSync({ props }: { props: { user: { id: string } } }) {
+  const [id, setId] = useState("");
+  useEffect(() => {
+    setId(props.user.id);
+  }, [props.user.id]);
+  return id;
+}
+
 // POSITIVE: <button> without a type attribute
 export function Btn() {
   return <button>Click</button>; // EXPECT: react

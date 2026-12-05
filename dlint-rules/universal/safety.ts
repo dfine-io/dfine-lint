@@ -149,15 +149,12 @@ export default defineRule({
         // A lib array method only: Bus.map(cb) on a project class expects no return value
         if (!callee?.lib || !arrayCallbackMethods.has(callee.name)) return;
         const method = callee.name;
-        if (node.arguments.length === 0) return;
         const callback = node.arguments[0];
         if (!callback) return;
         if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return;
         if (!ts.isBlock(callback.body)) return;
-        const hasReturn = hasNestedReturn(callback.body);
-        // Async callback returning Promise<void> — intentional void for Promise collection
-        if (!hasReturn && isAsyncVoidCallback(callback, ctx.checker)) return;
-        if (hasReturn) return;
+        // An async callback returning Promise<void> is an intentional void for Promise collection
+        if (hasNestedReturn(callback.body) || isAsyncVoidCallback(callback, ctx.checker)) return;
         ctx.reportAt(callback, `Array.${method}() callback must return a value`, {
           action: "add-return", pattern: `arr.${method}(x => { return ...; })`,
         });
