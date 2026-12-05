@@ -10,6 +10,7 @@ import {
   isLibDeclaration,
   isNodeModulesDeclaration,
   isBuiltinCollection,
+  valueSymbolOf,
 } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
@@ -55,7 +56,7 @@ function collectUsedProps(
     ts.isPropertyAccessExpression(node) &&
     ts.isIdentifier(node.expression)
   ) {
-    const sym = checker.getSymbolAtLocation(node.expression);
+    const sym = valueSymbolOf(node.expression, checker);
     if (sym === paramSymbol) used.add(node.name.text);
   }
   if (
@@ -64,7 +65,7 @@ function collectUsedProps(
     node.initializer &&
     ts.isIdentifier(node.initializer)
   ) {
-    const sym = checker.getSymbolAtLocation(node.initializer);
+    const sym = valueSymbolOf(node.initializer, checker);
     if (sym === paramSymbol) {
       for (const el of node.name.elements) {
         if (ts.isBindingElement(el) && !el.dotDotDotToken && ts.isIdentifier(el.name)) {
@@ -95,7 +96,7 @@ function isPassedThrough(
       ts.isSpreadElement(node) &&
       ts.isIdentifier(node.expression)
     ) {
-      const sym = checker.getSymbolAtLocation(node.expression);
+      const sym = valueSymbolOf(node.expression, checker);
       if (sym === paramSymbol) { passed = true; return; }
     }
     // Object spread: {...param}
@@ -103,7 +104,7 @@ function isPassedThrough(
       ts.isSpreadAssignment(node) &&
       ts.isIdentifier(node.expression)
     ) {
-      const sym = checker.getSymbolAtLocation(node.expression);
+      const sym = valueSymbolOf(node.expression, checker);
       if (sym === paramSymbol) { passed = true; return; }
     }
     // Return: return param (full object leaves function)
@@ -111,7 +112,7 @@ function isPassedThrough(
       ts.isReturnStatement(node) && node.expression &&
       ts.isIdentifier(node.expression)
     ) {
-      const sym = checker.getSymbolAtLocation(node.expression);
+      const sym = valueSymbolOf(node.expression, checker);
       if (sym === paramSymbol) { passed = true; return; }
     }
     // Destructuring with rest: const { a, ...rest } = param (rest captures all remaining props)
@@ -121,14 +122,14 @@ function isPassedThrough(
       node.initializer && ts.isIdentifier(node.initializer) &&
       node.name.elements.some((el) => ts.isBindingElement(el) && el.dotDotDotToken)
     ) {
-      const sym = checker.getSymbolAtLocation(node.initializer);
+      const sym = valueSymbolOf(node.initializer, checker);
       if (sym === paramSymbol) { passed = true; return; }
     }
     // Call argument: fn(param)
     if (ts.isCallExpression(node)) {
       for (const arg of node.arguments) {
         if (ts.isIdentifier(arg)) {
-          const sym = checker.getSymbolAtLocation(arg);
+          const sym = valueSymbolOf(arg, checker);
           if (sym === paramSymbol) { passed = true; return; }
         }
       }

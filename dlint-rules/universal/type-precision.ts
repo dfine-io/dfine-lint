@@ -3,7 +3,7 @@
 // redundant typeof, const to satisfies, in to discriminant, mutable to readonly,
 // inline union to named type alias, redundant null check. Precision at the source eliminates downstream guards.
 import ts from "typescript";
-import { defineRule, isFunctionNode, isLibDeclaration, isWriteTarget } from "@dfine-io-gmbh/dlint";
+import { defineRule, isFunctionNode, isLibDeclaration, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -293,7 +293,7 @@ export default defineRule({
                 if (
                   ts.isPropertyAccessExpression(n) &&
                   ts.isIdentifier(n.expression) &&
-                  ctx.checker.getSymbolAtLocation(n.expression) === paramSymbol &&
+                  valueSymbolOf(n.expression, ctx.checker) === paramSymbol &&
                   mutatingArrayMethods.has(n.name.text)
                 ) {
                   mutated = true;
@@ -303,7 +303,7 @@ export default defineRule({
                 if (
                   ts.isElementAccessExpression(n) &&
                   ts.isIdentifier(n.expression) &&
-                  ctx.checker.getSymbolAtLocation(n.expression) === paramSymbol &&
+                  valueSymbolOf(n.expression, ctx.checker) === paramSymbol &&
                   isWriteTarget(n)
                 ) {
                   mutated = true;
