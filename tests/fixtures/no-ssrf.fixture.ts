@@ -56,6 +56,11 @@ export async function proxyUrl(url: string) {
   return fetch(new URL(url)); // EXPECT: no-ssrf
 }
 
+// NEGATIVE: a lib call inside the URL ends the trace, the host stays fixed
+export async function search(q: string) {
+  return fetch("https://api.example.com/search?q=" + encodeURIComponent(q));
+}
+
 // POSITIVE: a parameter behind await, an angle-bracket assertion and satisfies
 export async function proxyAwaited(url: Promise<unknown>) {
   return fetch((<string>(await url)) satisfies string); // EXPECT: no-ssrf

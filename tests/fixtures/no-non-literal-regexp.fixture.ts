@@ -16,6 +16,11 @@ export function wrap(frag: string) {
   return new RegExp("^" + frag + "$"); // EXPECT: no-non-literal-regexp
 }
 
+// POSITIVE: a lib conversion of the whole pattern keeps it input
+export function converted(p: unknown) {
+  return new RegExp(String(p)); // EXPECT: no-non-literal-regexp
+}
+
 // NEGATIVE: static string-literal pattern
 export function isDigits(s: string) {
   return new RegExp("^[0-9]+$").test(s);

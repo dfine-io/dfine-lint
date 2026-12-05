@@ -1,10 +1,15 @@
 import ts from "typescript";
+import { resolveCallee } from "./detection.js";
 
 /** True when an expression carries a function parameter's value: the parameter itself or a name destructured
  *  from it, a local variable it initializes, a property or element of either, a template or `+` that includes
- *  one, or any of these behind parentheses, `as`, `<T>`, `satisfies`, `!` or `await`. A call ends the trace. */
+ *  one, or any of these behind parentheses, `as`, `<T>`, `satisfies`, `!` or `await`. A call ends the trace,
+ *  except a TS lib call or `new` that is the whole expression, such as `String(x)` or `new URL(x)`. */
 export function tracesToParameter(node: ts.Node, checker: ts.TypeChecker): boolean {
-  return carriesParameter(node, checker, new Set());
+  if (carriesParameter(node, checker, new Set())) return true;
+  // A lib conversion of the whole value keeps it input; inside a template or `+` a lib call still ends the trace
+  if (!ts.isCallExpression(node) && !ts.isNewExpression(node)) return false;
+  return !!resolveCallee(node, checker)?.lib && (node.arguments ?? []).some((arg) => carriesParameter(arg, checker, new Set()));
 }
 
 // `seen` holds the variables this walk entered, so a self-referencing initializer ends it

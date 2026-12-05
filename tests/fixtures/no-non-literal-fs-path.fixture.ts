@@ -25,6 +25,11 @@ export function write(name: string, data: string) {
   return wfs(name, data); // EXPECT: no-non-literal-fs-path
 }
 
+// POSITIVE: a lib conversion of the whole path keeps it input
+export function converted(p: unknown) {
+  return readFileSync(String(p)); // EXPECT: no-non-literal-fs-path
+}
+
 // NEGATIVE: static path literal
 export function config() {
   return readFileSync("/etc/app/config.json");
