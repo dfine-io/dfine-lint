@@ -1,6 +1,6 @@
 import ts from "typescript";
 
-/** True for a function declaration or expression, an arrow or a method: the units complexity is measured on */
+/** True for a function declaration or expression, an arrow or a method, never an accessor or constructor: the units complexity is measured on */
 export function isFunctionNode(
   node: ts.Node,
 ): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration {
@@ -41,8 +41,11 @@ export function isBranch(node: ts.Node): boolean {
   );
 }
 
+// Nesting depth and cyclomatic complexity of one function body
+type FunctionComplexity = { readonly depth: number; readonly complexity: number };
+
 /** Nesting depth and cyclomatic complexity of a function's own body: a nested function counts on its own, `&&` and `||` add a path */
-export function functionComplexity(root: ts.Node): { depth: number; complexity: number } {
+export function functionComplexity(root: ts.Node): FunctionComplexity {
   let maxDepth = 0;
   let complexity = 1;
   function walk(n: ts.Node, depth: number): void {

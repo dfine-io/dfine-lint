@@ -78,8 +78,8 @@ export default defineRule({
         ts.isObjectLiteralExpression(node.initializer)
       ) {
         const assignedKeys = getLiteralKeys(node.initializer);
-        if (assignedKeys.length > 0) {
-          const typeArg = node.type.typeArguments[0]!;
+        const typeArg = node.type.typeArguments[0];
+        if (assignedKeys.length > 0 && typeArg) {
           const innerType = ctx.checker.getTypeAtLocation(typeArg);
           const totalProps = innerType.getProperties().length;
           if (assignedKeys.length < totalProps) {
@@ -108,9 +108,8 @@ export default defineRule({
         node.initializer &&
         ts.isObjectLiteralExpression(node.initializer)
       ) {
-        const keyTypeArg = node.type.typeArguments[0]!;
-        const keyType = ctx.checker.getTypeAtLocation(keyTypeArg);
-        if (keyType.flags & ts.TypeFlags.String) {
+        const keyTypeArg = node.type.typeArguments[0];
+        if (keyTypeArg && ctx.checker.getTypeAtLocation(keyTypeArg).flags & ts.TypeFlags.String) {
           const literalKeys = getLiteralKeys(node.initializer);
           if (literalKeys.length >= 2) {
             ctx.reportAt(
@@ -283,9 +282,7 @@ export default defineRule({
           const isReadonly = !!arraySymbol && isLibDeclaration(arraySymbol) && arraySymbol.getName() === "ReadonlyArray";
           if (typeNode && !isReadonly) {
             const fn = node.parent;
-            const body = isFunctionNode(fn)
-              ?(ts.isArrowFunction(fn) && !ts.isBlock(fn.body) ? null : (fn.body ?? null))
-              : null;
+            const body = isFunctionNode(fn) ? fn.body : undefined;
             if (body && ts.isBlock(body)) {
               let mutated = false;
               const paramSymbol = ctx.checker.getSymbolAtLocation(node.name);

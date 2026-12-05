@@ -117,7 +117,7 @@ export default defineRule({
 | `isInsideLoop(node)` | runs per iteration - body, condition or update, not a once-run header such as the `for...of` iterable; stops at functions |
 | `isInConditionalBranch(node)` | inside an `if`/`else` or ternary branch, not the condition; stops at functions |
 | `functionComplexity(fn)` | nesting depth and cyclomatic complexity of a function's own body; nested functions count on their own, `&&` and `\|\|` add a path |
-| `isFunctionNode(node)` | a function declaration or expression, an arrow or a method: the units complexity is measured on |
+| `isFunctionNode(node)` | a function declaration or expression, an arrow or a method, never an accessor or constructor (`ts.isFunctionLike` takes every form) |
 | `isInBooleanContext(node)` | in a boolean position |
 | `isWriteTarget(expression)` | assigned (destructuring and `for...in`/`of` heads too), incremented, decremented or deleted |
 | `valueSymbolOf(identifier, checker)` | the variable an identifier names; in a shorthand `{ a }` the variable, not the property; in `{ a = b }` the default `b` names itself |

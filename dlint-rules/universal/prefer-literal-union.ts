@@ -3,7 +3,7 @@
 // Skips: external declarations, empty-string sentinel checks, narrowing-guard patterns
 // where the operand feeds a narrower literal-union setter or return inside the guarded branch.
 import ts from "typescript";
-import { defineRule, isFunctionNode, isLibDeclaration, isNodeModulesDeclaration, isSameReference, resolveSymbol } from "@dfine-io-gmbh/dlint";
+import { defineRule, isLibDeclaration, isNodeModulesDeclaration, isSameReference, resolveSymbol } from "@dfine-io-gmbh/dlint";
 
 function isPlainStringType(type: ts.Type): boolean {
   if (!(type.flags & ts.TypeFlags.String)) return false;
@@ -47,18 +47,10 @@ function getOperandSymbol(operand: ts.Expression, checker: ts.TypeChecker): ts.S
   return undefined;
 }
 
-function findEnclosingIf(node: ts.Node): ts.IfStatement | null {
-  let current: ts.Node | undefined = node.parent;
-  while (current) {
-    if (ts.isIfStatement(current)) return current;
-    if (isFunctionNode(current)) return null;
-    current = current.parent;
-  }
-  return null;
-}
-
-function findEnclosingFunction(node: ts.Node): ts.FunctionLikeDeclaration | null {
-  return ts.findAncestor(node.parent, isFunctionNode) ?? null;
+// The nearest if around a node; every function form bounds the search, getters and constructors too
+function findEnclosingIf(node: ts.Node): ts.IfStatement | undefined {
+  const found = ts.findAncestor(node.parent, (n) => (ts.isFunctionLike(n) ? "quit" : ts.isIfStatement(n)));
+  return found && ts.isIfStatement(found) ? found : undefined;
 }
 
 function feedsNarrowerConsumer(body: ts.Node, operand: ts.Expression, checker: ts.TypeChecker): boolean {
@@ -81,7 +73,7 @@ function feedsNarrowerConsumer(body: ts.Node, operand: ts.Expression, checker: t
       }
     }
     if (ts.isReturnStatement(n) && n.expression && isSameReference(n.expression, operand, checker)) {
-      const fn = findEnclosingFunction(n);
+      const fn = ts.findAncestor(n.parent, ts.isFunctionLike);
       if (fn) {
         const sig = checker.getSignatureFromDeclaration(fn);
         if (sig) {

@@ -1,19 +1,20 @@
 import ts from "typescript";
+import { isFunctionNode } from "../helpers/function-complexity.js";
 
-export interface TokenizedBlock {
+export type TokenizedBlock = {
   /** Normalized token sequence */
-  tokens: string[];
+  readonly tokens: readonly string[];
   /** Original source file path */
-  file: string;
+  readonly file: string;
   /** Function/block name (if available) */
-  name: string;
+  readonly name: string;
   /** Start line */
-  line: number;
+  readonly line: number;
   /** Statement count */
-  stmtCount: number;
+  readonly stmtCount: number;
   /** Original AST node for reporting */
-  node: ts.Node;
-}
+  readonly node: ts.Node;
+};
 
 // Statement keywords and braces are no child nodes: control flow maps by node kind, operators by token kind
 const TOKEN_MAP: Partial<Record<ts.SyntaxKind, string>> = {
@@ -119,12 +120,7 @@ export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
   const blocks: TokenizedBlock[] = [];
 
   function visit(node: ts.Node): void {
-    let body: ts.Node | undefined;
-
-    if (ts.isFunctionDeclaration(node) && node.body) body = node.body;
-    else if (ts.isMethodDeclaration(node) && node.body) body = node.body;
-    else if (ts.isArrowFunction(node) && ts.isBlock(node.body)) body = node.body;
-    else if (ts.isFunctionExpression(node) && node.body) body = node.body;
+    const body = isFunctionNode(node) && node.body && ts.isBlock(node.body) ? node.body : undefined;
 
     if (body) {
       const stmtCount = countStatements(body);

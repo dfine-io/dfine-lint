@@ -16,7 +16,7 @@ const MAX_CALLBACKS = 3;
 // ===========================================================================
 
 function countLines(node: ts.Node, sf: ts.SourceFile): number {
-  const startLine = sf.getLineAndCharacterOfPosition(node.getStart()).line;
+  const startLine = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
   const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line;
   return endLine - startLine + 1;
 }

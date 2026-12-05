@@ -2,7 +2,7 @@
 // collapsible if, useless constructor, redundant boolean return, prefer while,
 // prefer immediate return, prefer object literal.
 import ts from "typescript";
-import { defineRule, isFunctionNode, isSameReference } from "@dfine-io-gmbh/dlint";
+import { defineRule, isSameReference } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -29,12 +29,13 @@ export default defineRule({
       // Redundant continue/return at block end
       if (ts.isBlock(node) && node.statements.length > 0) {
         const last = node.statements[node.statements.length - 1];
-        if (last && ts.isContinueStatement(last) && !last.label && node.parent &&
+        if (last && ts.isContinueStatement(last) && !last.label &&
             (ts.isForStatement(node.parent) || ts.isForInStatement(node.parent) || ts.isForOfStatement(node.parent) ||
               ts.isWhileStatement(node.parent) || ts.isDoStatement(node.parent))) {
           ctx.reportAt(last, "Remove continue at end of loop block", { action: "remove-redundant-continue", pattern: "Delete continue at loop body end", fix: ctx.deleteNode(last) });
         }
-        if (last && ts.isReturnStatement(last) && !last.expression && node.parent && isFunctionNode(node.parent)) {
+        // An empty return ends every function form needlessly, setters and constructors too
+        if (last && ts.isReturnStatement(last) && !last.expression && ts.isFunctionLike(node.parent)) {
           ctx.reportAt(last, "Delete empty return at function end", { action: "remove-redundant-return", pattern: "Remove empty return statement", fix: ctx.deleteNode(last) });
         }
       }

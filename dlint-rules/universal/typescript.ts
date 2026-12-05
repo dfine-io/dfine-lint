@@ -2,7 +2,7 @@
 // no non-null assertions (!), and proper use of discriminated unions.
 // Type safety at boundaries prevents error propagation through the codebase.
 import ts from "typescript";
-import { defineRule, implicitAnyReturnName, isBuiltinCollection, isFunctionNode, isStringType } from "@dfine-io-gmbh/dlint";
+import { defineRule, implicitAnyReturnName, isBuiltinCollection, isStringType } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -116,16 +116,11 @@ export default defineRule({
         const name = node.name.text;
         const declSym = ctx.checker.getSymbolAtLocation(node.name);
         if (declSym) {
-          const findScope = (n: ts.Node): ts.Node | null => {
-            let c = n.parent;
-            while (c) {
-              if (isFunctionNode(c) || ts.isSourceFile(c)) return c;
-              c = c.parent;
-            }
-            return null;
-          };
+          // Every function form opens a scope, getters and constructors too
+          const findScope = (n: ts.Node): ts.Node | undefined =>
+            ts.findAncestor(n.parent, (c) => ts.isFunctionLike(c) || ts.isSourceFile(c));
           const innerScope = findScope(node);
-          const outerScope = innerScope ? findScope(innerScope) : null;
+          const outerScope = innerScope && findScope(innerScope);
           if (outerScope) {
             // resolveName looks the name up from the outer scope outward, without copying every scope table
             const shadowed = ctx.checker.resolveName(name, outerScope, ts.SymbolFlags.Variable, false);

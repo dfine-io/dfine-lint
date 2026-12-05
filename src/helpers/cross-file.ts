@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { createNodeCache } from "./node-cache.js";
 import { resolveCallee } from "./detection.js";
+import { isFunctionNode } from "./function-complexity.js";
 
 const callBodyCache = new WeakMap<ts.Symbol, ts.Block | null>();
 const resolutionCaches = new WeakMap<ts.Program, ts.ModuleResolutionCache>();
@@ -63,18 +64,10 @@ export function collectValueImports(program: ts.Program, sf: ts.SourceFile): rea
   return literals;
 }
 
+// The block body of a function declaration, or of the function a variable holds
 function extractBody(decl: ts.Declaration): ts.Block | null {
-  if (ts.isFunctionDeclaration(decl) && decl.body) return decl.body;
-  if (ts.isMethodDeclaration(decl) && decl.body) return decl.body;
-  if (ts.isArrowFunction(decl) && ts.isBlock(decl.body)) return decl.body;
-  if (ts.isFunctionExpression(decl) && decl.body) return decl.body;
-  if (ts.isVariableDeclaration(decl) && decl.initializer) {
-    if (ts.isArrowFunction(decl.initializer) && ts.isBlock(decl.initializer.body))
-      return decl.initializer.body;
-    if (ts.isFunctionExpression(decl.initializer))
-      return decl.initializer.body;
-  }
-  return null;
+  const fn = ts.isVariableDeclaration(decl) ? decl.initializer : decl;
+  return fn && isFunctionNode(fn) && fn.body && ts.isBlock(fn.body) ? fn.body : null;
 }
 
 /** Resolve a call expression to its target function body (cross-file via symbol resolution) */

@@ -37,6 +37,13 @@ export function shadows(): number {
   const shadowName = 2; // EXPECT: typescript
   return shadowName;
 }
+// A getter's local shadows the module variable like a function's
+export class Shadowing {
+  get value(): number {
+    const shadowName = 3; // EXPECT: typescript
+    return shadowName;
+  }
+}
 
 // POSITIVE: a key the object does not declare may index into undefined
 declare const shape: { a: number; b: number };

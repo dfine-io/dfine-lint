@@ -221,7 +221,7 @@ export default defineRule({
         // Skip: branded intersections — array (SortedVersions = T[] & { __brand }) or primitive (HexColor = string & { __brand }).
         // Uses rawType because getApparentType() unwraps `string & {__brand}` to the String object type (loses intersection shape).
         if (rawType.isIntersection()) {
-          const intersectionTypes = (rawType as ts.IntersectionType).types;
+          const intersectionTypes = rawType.types;
           if (intersectionTypes.some((t) => isBuiltinCollection(t, ctx.checker))) continue;
           if (
             intersectionTypes.some(
