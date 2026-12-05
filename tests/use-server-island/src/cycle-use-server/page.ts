@@ -1,3 +1,3 @@
 "use client";
-import { save } from "./save";
-export const run = (): Promise<void> => save();
+import { x } from "./x";
+export const run = (): number => x;

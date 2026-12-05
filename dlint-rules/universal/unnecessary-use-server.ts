@@ -1,5 +1,6 @@
-// Flags "use server" files where no export is transitively reachable from a "use client" file.
-// Unnecessary "use server" exposes internal functions as public RPC endpoints.
+// Flags "use server" files where no export is transitively reachable from a "use client" file;
+// the walk stops at "use server" files, whose imports stay on the server. Unnecessary "use server" exposes
+// internal functions as public RPC endpoints.
 // Import index (importers and client reach) built once per Program → O(N·fileSize) instead of O(S·N·fileSize).
 import ts from "typescript";
 import { basename } from "node:path";
@@ -15,9 +16,11 @@ function buildImportIndex(program: ts.Program): ImportIndex {
   const clientReach = new Set<string>();
   for (const sf of program.getSourceFiles()) {
     if (!isProjectSourceFile(sf)) continue;
-    if (hasDirective(sf, "use client")) clientReach.add(sf.fileName);
+    const isClient = hasDirective(sf, "use client");
+    if (isClient) clientReach.add(sf.fileName);
     const targets: string[] = [];
-    imports.set(sf.fileName, targets);
+    // A "use server" file reaches the client only as RPC stubs, so its own imports never do
+    if (isClient || !hasDirective(sf, "use server")) imports.set(sf.fileName, targets);
     for (const literal of collectValueImports(program, sf)) {
       const resolved = resolveImportedModule(program, literal)?.resolvedFileName;
       if (!resolved) continue;

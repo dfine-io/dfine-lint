@@ -390,6 +390,7 @@ fi
 # use-server-island: unnecessary-use-server follows a barrel re-export to the client file, so actions.ts
 # keeps its directive (no finding); orphan.ts has no client caller and must fire, which proves the run is live.
 # The cycle checks lint two files in the order that once let an import cycle decide the second file's answer.
+# The bridge check: an action file only another action file imports never reaches the client and must fire.
 US_CFG="$DIR/use-server-island.dlint.config.ts"
 if [ -f "$US_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "use-server-island" ]; }; then
   island_check use-server-island:barrel "$US_CFG" "use-server-island/src/actions.ts" unnecessary-use-server
@@ -397,7 +398,8 @@ if [ -f "$US_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "use-server-island" ]; };
   SO="use-server-island/src/cycle-server-only"
   island_check use-server-island:cycle-server-only "$US_CFG" "$SO/client1.ts $SO/client2.ts" no-client-server-only-import
   US="use-server-island/src/cycle-use-server"
-  island_check use-server-island:cycle-use-server "$US_CFG" "$US/save.ts $US/track.ts" unnecessary-use-server
+  island_check use-server-island:cycle-use-server "$US_CFG" "$US/s2.ts $US/s1.ts" unnecessary-use-server
+  island_check use-server-island:bridge "$US_CFG" "use-server-island/src/use-server-bridge/track.ts" unnecessary-use-server
 fi
 
 # rule-loading: every bundled rule loads (no "skipped rule", one id per rule file), and a consumer rule

@@ -1,5 +1,5 @@
 "use server";
-import { hub } from "./hub";
+import { track } from "./track";
 export async function save(): Promise<void> {
-  void hub;
+  await track();
 }
