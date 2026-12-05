@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { basename, dirname } from "node:path";
 import { TS_LIB_DIR } from "../core/constants.js";
+import { createNodeCache } from "./node-cache.js";
 
 // === Semantic Utility Functions (Compiler API) ===
 
@@ -114,11 +115,15 @@ export function isWriteTarget(node: ts.Expression): boolean {
   return (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) && parent.initializer === target;
 }
 
+const valueSymbolCache = createNodeCache<ts.TypeChecker, ts.Identifier, ts.Symbol>();
+
 /** The variable an identifier names; in a shorthand property `{ a }` that is the variable a, not the property */
 export function valueSymbolOf(node: ts.Identifier, checker: ts.TypeChecker): ts.Symbol | undefined {
-  return ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
-    ? checker.getShorthandAssignmentValueSymbol(node.parent)
-    : checker.getSymbolAtLocation(node);
+  // TypeScript resolves an identifier by a scope walk it never caches, and many rules ask for the same one
+  return valueSymbolCache(checker, node, () =>
+    ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+      ? checker.getShorthandAssignmentValueSymbol(node.parent)
+      : checker.getSymbolAtLocation(node));
 }
 
 /** True when two expressions name the same thing: identifiers, property chains, element access with the same key, `this` */

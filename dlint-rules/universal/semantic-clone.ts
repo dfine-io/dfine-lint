@@ -120,12 +120,13 @@ function buildSemanticMap(
       const b = entries[j];
       if (!a || !b) continue;
       if (a.file === b.file) continue;
-      if (areDifferentRoutes(a.file, b.file, minRouteDistance)) continue;
       const shorter = Math.min(a.tokens.length, b.tokens.length);
       const longer = Math.max(a.tokens.length, b.tokens.length);
       if (shorter / longer < minLengthRatio) continue;
       // Multiset Jaccard never exceeds (shorter-1)/(longer-1) bigrams: pairs below the threshold skip the signature check
       if ((shorter - 1) / (longer - 1) < minSemanticSimilarity) continue;
+      // The route test splits both paths, so it runs only on the pairs both numeric bounds keep
+      if (areDifferentRoutes(a.file, b.file, minRouteDistance)) continue;
       if (!signaturesMatch(a, b, checker)) continue;
       // The same measure as syntactic-clone; above the threshold syntactic-clone owns the pair if it has 10+ statements
       const sim = tokenBagSimilarity(a.tokens, b.tokens);

@@ -25,7 +25,7 @@ export function lint(
   const files = collectFiles(opts, config);
   const filesAt = performance.now();
 
-  const { program, saveBuildInfo } = createProgram(opts.path, config.tsconfig);
+  const program = createProgram(opts.path, config.tsconfig);
   const checker = program.getTypeChecker();
   const programAt = performance.now();
   // The checker works lazily; under --benchmark it checks the files up front, so no rule carries that cost
@@ -81,14 +81,10 @@ export function lint(
     }
 
   }
-  const rulesAt = performance.now();
-
-  // Persist incremental build info for next run
-  saveBuildInfo();
   const endAt = performance.now();
   const ms = (from: number, to: number): number => Math.round(to - from);
   const timings = {
-    phases: { files: ms(start, filesAt), program: ms(filesAt, programAt), types: ms(programAt, typesAt), references: ms(typesAt, referencesAt), rules: ms(referencesAt, rulesAt), cache: ms(rulesAt, endAt) },
+    phases: { files: ms(start, filesAt), program: ms(filesAt, programAt), types: ms(programAt, typesAt), references: ms(typesAt, referencesAt), rules: ms(referencesAt, endAt), cache: 0 },
     rules: [...ruleMs].map(([ruleId, total]) => ({ ruleId, ms: Math.round(total) })).sort((a, b) => b.ms - a.ms),
   } satisfies LintTimings;
 

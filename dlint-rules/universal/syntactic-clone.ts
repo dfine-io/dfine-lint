@@ -79,10 +79,11 @@ function buildCloneMap(program: ts.Program, minCloneSimilarity: number, minState
       const b = allBlocks[j];
       if (!a || !b) continue;
       if (a.file === b.file) continue;
-      if (areDifferentRoutes(a.file, b.file)) continue;
       // Multiset Jaccard never exceeds (shorter-1)/(longer-1) bigrams: an exact bound that skips most pairs
       const bound = (Math.min(a.tokens.length, b.tokens.length) - 1) / (Math.max(a.tokens.length, b.tokens.length) - 1);
       if (bound < minCloneSimilarity) continue;
+      // The route test splits both paths, so it runs only on the pairs the bound keeps
+      if (areDifferentRoutes(a.file, b.file)) continue;
       // Repeats count: a run of seed() calls matches another run only as long as the counts agree
       const sim = tokenBagSimilarity(a.tokens, b.tokens);
       if (sim >= minCloneSimilarity) pairs.push({ a, b, similarity: sim });

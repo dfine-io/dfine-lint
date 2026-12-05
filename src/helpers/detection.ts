@@ -2,14 +2,20 @@
 // Zero ORM knowledge: a caller names the package. Identity comes from symbols and their declarations.
 import ts from "typescript";
 import { unwrapPromiseType, resolveSymbol, packageOfFile, packageNameOf, isLibDeclaration, classOrInterfaceOf } from "./ast.js";
+import { createNodeCache } from "./node-cache.js";
 
-// Package a declaration belongs to: its node_modules path, else the `declare module "pkg"` shim around it
+const declarationPackageCache = createNodeCache<ts.SourceFile, ts.Node, string>();
+
+// Package a declaration belongs to: its node_modules path, else the `declare module "pkg"` shim around it, once per node
 function declarationPackage(decl: ts.Node): string | undefined {
-  const pkg = packageOfFile(decl.getSourceFile().fileName);
-  if (pkg !== undefined) return pkg;
-  const name = ambientModuleName(decl);
-  // A relative augmentation (declare module "./store") extends project code, not a package
-  return name === undefined || ts.isExternalModuleNameRelative(name) ? undefined : packageNameOf(name);
+  const sf = decl.getSourceFile();
+  return declarationPackageCache(sf, decl, () => {
+    const pkg = packageOfFile(sf.fileName);
+    if (pkg !== undefined) return pkg;
+    const name = ambientModuleName(decl);
+    // A relative augmentation (declare module "./store") extends project code, not a package
+    return name === undefined || ts.isExternalModuleNameRelative(name) ? undefined : packageNameOf(name);
+  });
 }
 
 function declaredInPackage(sym: ts.Symbol | undefined, packageName: string): boolean {
@@ -151,21 +157,12 @@ function computeCallee(node: ts.CallExpression | ts.NewExpression | ts.TaggedTem
   };
 }
 
-const calleeCache = new WeakMap<ts.TypeChecker, WeakMap<ts.Node, ResolvedCallee | null>>();
+const calleeCache = createNodeCache<ts.TypeChecker, ts.Node, ResolvedCallee>();
 
 /** TypeChecker: resolve what a call invokes, once per node; a name or path string never decides it */
 export function resolveCallee(
   node: ts.CallExpression | ts.NewExpression | ts.TaggedTemplateExpression,
   checker: ts.TypeChecker
 ): ResolvedCallee | undefined {
-  let cache = calleeCache.get(checker);
-  if (!cache) {
-    cache = new WeakMap();
-    calleeCache.set(checker, cache);
-  }
-  const cached = cache.get(node);
-  if (cached !== undefined) return cached ?? undefined;
-  const callee = computeCallee(node, checker);
-  cache.set(node, callee ?? null);
-  return callee;
+  return calleeCache(checker, node, () => computeCallee(node, checker));
 }

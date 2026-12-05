@@ -1,22 +1,26 @@
 import ts from "typescript";
+import { createNodeCache } from "./node-cache.js";
 import { resolveCallee } from "./detection.js";
 
 const callBodyCache = new WeakMap<ts.Symbol, ts.Block | null>();
 const resolutionCaches = new WeakMap<ts.Program, ts.ModuleResolutionCache>();
+const resolvedImportCache = createNodeCache<ts.Program, ts.StringLiteralLike, ts.ResolvedModuleFull>();
 const valueImportCaches = new WeakMap<ts.Program, WeakMap<ts.SourceFile, readonly ts.StringLiteral[]>>();
 
-/** Resolve an import specifier the way its program does (resolution mode included), sharing one cache per program */
+/** Resolve an import specifier the way its program does (resolution mode included), once per specifier node */
 export function resolveImportedModule(program: ts.Program, specifier: ts.StringLiteralLike): ts.ResolvedModuleFull | undefined {
-  const options = program.getCompilerOptions();
-  let cache = resolutionCaches.get(program);
-  if (!cache) {
-    const caseSensitive = ts.sys.useCaseSensitiveFileNames;
-    cache = ts.createModuleResolutionCache(program.getCurrentDirectory(), (f) => (caseSensitive ? f : f.toLowerCase()), options);
-    resolutionCaches.set(program, cache);
-  }
-  const sf = specifier.getSourceFile();
-  const mode = program.getModeForUsageLocation(sf, specifier);
-  return ts.resolveModuleName(specifier.text, sf.fileName, options, ts.sys, cache, undefined, mode).resolvedModule;
+  return resolvedImportCache(program, specifier, () => {
+    const options = program.getCompilerOptions();
+    let cache = resolutionCaches.get(program);
+    if (!cache) {
+      const caseSensitive = ts.sys.useCaseSensitiveFileNames;
+      cache = ts.createModuleResolutionCache(program.getCurrentDirectory(), (f) => (caseSensitive ? f : f.toLowerCase()), options);
+      resolutionCaches.set(program, cache);
+    }
+    const sf = specifier.getSourceFile();
+    const mode = program.getModeForUsageLocation(sf, specifier);
+    return ts.resolveModuleName(specifier.text, sf.fileName, options, ts.sys, cache, undefined, mode).resolvedModule;
+  });
 }
 
 /** True when an import or re-export loads nothing at runtime: `import type`, or, unless verbatimModuleSyntax keeps it, only `type` specifiers and no default */

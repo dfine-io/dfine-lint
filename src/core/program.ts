@@ -1,6 +1,5 @@
 import ts from "typescript";
 import { resolve, dirname } from "node:path";
-import { mkdirSync } from "node:fs";
 import { resolveSymbol } from "../helpers/ast.js";
 
 // An error inside a compilerOptions object (e.g. an option only a newer TypeScript knows) leaves the file set intact
@@ -16,10 +15,7 @@ function isOptionError(d: ts.Diagnostic): boolean {
 // --format html builds two programs from one tsconfig: print each warning once per process
 const reportedWarnings = new Set<string>();
 
-export function createProgram(
-  projectPath: string,
-  tsconfigPath?: string
-): { program: ts.Program; saveBuildInfo: () => void } {
+export function createProgram(projectPath: string, tsconfigPath?: string): ts.Program {
   const configPath = resolve(projectPath, tsconfigPath ?? "tsconfig.json");
   const configText = ts.sys.readFile(configPath);
   if (configText === undefined) throw new Error(`tsconfig not found or unreadable: ${configPath}`);
@@ -45,29 +41,7 @@ export function createProgram(
     reportedWarnings.add(warning);
     process.stderr.write(warning);
   }
-  const cacheDir = resolve(projectPath, "node_modules/.cache/dlint");
-  const incrementalOptions = {
-    ...parsed.options,
-    incremental: true,
-    tsBuildInfoFile: resolve(cacheDir, "dlint.tsbuildinfo"),
-  } satisfies ts.CompilerOptions;
-  const host = ts.createIncrementalCompilerHost(incrementalOptions, ts.sys);
-  const builder = ts.createIncrementalProgram({
-    rootNames: parsed.fileNames,
-    options: incrementalOptions,
-    host,
-  });
-  return {
-    program: builder.getProgram(),
-    saveBuildInfo: () => {
-      try {
-        mkdirSync(cacheDir, { recursive: true });
-        builder.emit(undefined, (fileName, text) => {
-          if (fileName.endsWith(".tsbuildinfo")) ts.sys.writeFile(fileName, text);
-        });
-      } catch { /* Cache is optional — lint works without it */ }
-    },
-  };
+  return ts.createProgram(parsed.fileNames, parsed.options);
 }
 
 export function hasDirective(sourceFile: ts.SourceFile, directive: string): boolean {

@@ -11,7 +11,7 @@ export function extract(
   const start = performance.now();
   const files = collectFiles(opts, config);
 
-  const { program } = createProgram(opts.path, config.tsconfig);
+  const program = createProgram(opts.path, config.tsconfig);
   const checker = program.getTypeChecker();
   const sourceFiles = files.flatMap((f) => program.getSourceFile(join(opts.path, f)) ?? []);
   const results: Record<string, { items: unknown[]; count: number }> = {};

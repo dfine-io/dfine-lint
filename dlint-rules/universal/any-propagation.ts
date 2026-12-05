@@ -3,14 +3,7 @@
 // Exempts catch variables, dynamic imports, and calls on lib or third-party receivers (JSON.parse, Reflect.get).
 // Unchecked any propagation silently disables type safety across the entire call chain.
 import ts from "typescript";
-import { defineRule, isNodeModulesDeclaration } from "@dfine-io-gmbh/dlint";
-
-function isDynamicImport(node: ts.Expression): boolean {
-  return (
-    ts.isCallExpression(node) &&
-    node.expression.kind === ts.SyntaxKind.ImportKeyword
-  );
-}
+import { defineRule, isNodeModulesDeclaration, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -26,7 +19,7 @@ export default defineRule({
 
     function isCatchVariable(node: ts.Node): boolean {
       if (!ts.isIdentifier(node)) return false;
-      const symbol = ctx.checker.getSymbolAtLocation(node);
+      const symbol = valueSymbolOf(node, ctx.checker);
       if (!symbol?.declarations?.length) return false;
       return symbol.declarations.some((d) => ts.isCatchClause(d.parent));
     }
@@ -51,9 +44,9 @@ export default defineRule({
       if (
         ts.isVariableDeclaration(node) &&
         node.initializer &&
-        !isThirdPartyCall(node.initializer) &&
+        isAnyType(node.initializer) &&
         !isCatchVariable(node.initializer) &&
-        isAnyType(node.initializer)
+        !isThirdPartyCall(node.initializer)
       ) {
         report(
           "any-assignment",
@@ -65,35 +58,21 @@ export default defineRule({
       if (
         ts.isReturnStatement(node) &&
         node.expression &&
-        !isCatchVariable(node.expression) &&
-        isAnyType(node.expression)
+        isAnyType(node.expression) &&
+        !isCatchVariable(node.expression)
       ) {
         // Skip: enclosing function has explicit return type annotation (any safely contained)
-        let fnParent: ts.Node | undefined = node.parent;
-        while (
-          fnParent &&
-          !ts.isFunctionDeclaration(fnParent) &&
-          !ts.isArrowFunction(fnParent) &&
-          !ts.isFunctionExpression(fnParent) &&
-          !ts.isMethodDeclaration(fnParent)
-        ) {
-          fnParent = fnParent.parent;
-        }
-        const hasFnReturnType = fnParent && (
-          (ts.isFunctionDeclaration(fnParent) && fnParent.type) ||
-          (ts.isArrowFunction(fnParent) && fnParent.type) ||
-          (ts.isFunctionExpression(fnParent) && fnParent.type) ||
-          (ts.isMethodDeclaration(fnParent) && fnParent.type)
-        );
-        if (!hasFnReturnType) {
+        const enclosingFunction = ts.findAncestor(node.parent, (n): n is ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression | ts.MethodDeclaration =>
+          ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isMethodDeclaration(n));
+        if (!enclosingFunction?.type) {
           report("any-return", "Add return type annotation -- returning any propagates unsafety", node.expression);
         }
       }
 
       if (
         ts.isPropertyAccessExpression(node) &&
-        !isCatchVariable(node.expression) &&
-        isAnyType(node.expression)
+        isAnyType(node.expression) &&
+        !isCatchVariable(node.expression)
       ) {
         report(
           "any-member-access",
@@ -104,10 +83,10 @@ export default defineRule({
 
       if (
         ts.isCallExpression(node) &&
+        !ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.kind !== ts.SyntaxKind.ImportKeyword &&
         isAnyType(node.expression) &&
-        !isCatchVariable(node.expression) &&
-        !isDynamicImport(node) &&
-        !ts.isPropertyAccessExpression(node.expression)
+        !isCatchVariable(node.expression)
       ) {
         report(
           "any-call",

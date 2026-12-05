@@ -16,6 +16,9 @@ export function a4() {
   return anyVal; // EXPECT: any-propagation
 }
 
+// POSITIVE: a method call on any (any assignment and any member access; the call itself is not reported)
+export const a5 = anyVal.m(); // EXPECT: any-propagation // EXPECT: any-propagation
+
 // NEGATIVE: JSON.parse is exempt (boundary)
 export const n1 = JSON.parse("{}");
 
@@ -43,3 +46,19 @@ export function n5(): string {
     return typeof c === "string" ? c : "err";
   }
 }
+
+// NEGATIVE: a catch variable typed any is exempt in all four checks (assignment, member access, call, return)
+export function n7() {
+  try {
+    return 1;
+  } catch (e: any) {
+    const copy = e;
+    void copy;
+    void e.message;
+    e();
+    return e;
+  }
+}
+
+// NEGATIVE: a dynamic import() is no any-typed call
+export const n8 = import("./any-propagation.fixture");

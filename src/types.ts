@@ -105,7 +105,7 @@ export interface LintResult {
 
 /** Run time per phase and per rule, slowest rule first; `types` is the checker work --benchmark does up front */
 export interface LintTimings {
-  phases: { files: number; program: number; types: number; references: number; rules: number; cache: number };
+  phases: { files: number; program: number; types: number; references: number; rules: number; /** @deprecated always 0 since dlint writes no build info; removed in 2.0 */ cache: number };
   rules: { ruleId: string; ms: number }[];
 }
 
