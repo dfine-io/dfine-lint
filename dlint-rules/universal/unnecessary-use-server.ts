@@ -1,6 +1,5 @@
-// Flags "use server" files where no export is transitively reachable from a "use client" file;
-// the walk stops at "use server" files, whose imports stay on the server. Unnecessary "use server" exposes
-// internal functions as public RPC endpoints.
+// Flags "use server" files where no export is transitively reachable from a "use client" file.
+// Unnecessary "use server" exposes internal functions as public RPC endpoints.
 // Import index (importers and client reach) built once per Program → O(N·fileSize) instead of O(S·N·fileSize).
 import ts from "typescript";
 import { basename } from "node:path";
@@ -18,13 +17,13 @@ function buildImportIndex(program: ts.Program): ImportIndex {
     if (!isProjectSourceFile(sf)) continue;
     const isClient = hasDirective(sf, "use client");
     if (isClient) clientReach.add(sf.fileName);
-    const targets: string[] = [];
     // A "use server" file reaches the client only as RPC stubs, so its own imports never do
-    if (isClient || !hasDirective(sf, "use server")) imports.set(sf.fileName, targets);
+    const targets: string[] | undefined = isClient || !hasDirective(sf, "use server") ? [] : undefined;
+    if (targets) imports.set(sf.fileName, targets);
     for (const literal of collectValueImports(program, sf)) {
       const resolved = resolveImportedModule(program, literal)?.resolvedFileName;
       if (!resolved) continue;
-      targets.push(resolved);
+      targets?.push(resolved);
       const list = importers.get(resolved) ?? [];
       list.push(sf.fileName);
       importers.set(resolved, list);
@@ -58,7 +57,7 @@ export default defineRule({
     let rscImporter: string | null = null;
     for (const importer of index.importers.get(ctx.sourceFile.fileName) ?? []) {
       const sf = ctx.program.getSourceFile(importer);
-      if (!sf || hasDirective(sf, "use client") || hasDirective(sf, "use server")) continue;
+      if (!sf || hasDirective(sf, "use server")) continue;
       rscImporter = basename(importer);
       break;
     }
