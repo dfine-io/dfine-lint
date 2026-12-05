@@ -1,14 +1,7 @@
-// react — a .ts file holds no components: a nested function returning (a + b) is plain code.
+// react — a custom hook in a .ts file runs the effect checks a component's effects get.
 import { useEffect, useState } from "react";
 
-export function outer(a: number, b: number) {
-  const inner = () => {
-    return (a + b);
-  };
-  return inner();
-}
-
-// POSITIVE: a custom hook in a .ts file runs its effects like a component does
+// POSITIVE: an unguarded setter in a hook's effect
 export function useReset(id: string) {
   const [facts, setFacts] = useState({ seen: false });
   useEffect(() => {

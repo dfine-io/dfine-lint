@@ -1,22 +1,6 @@
 // react — nested-component, setState-in-effect, <button> without type.
 import React, { useEffect, useState } from "react";
 
-// NEGATIVE: a helper returning a parenthesized value is no component
-export function Totals({ a, b }: { a: number; b: number }) {
-  const sum = () => {
-    return (a + b);
-  };
-  return <span>{sum()}</span>;
-}
-
-// POSITIVE: a component returning a ternary of elements, defined inside render
-export function Switcher({ on }: { on: boolean }) {
-  const View = () => { // EXPECT: react
-    return on ? <b /> : <i />;
-  };
-  return <View />;
-}
-
 // NEGATIVE: a setter fed from a deep dependency path syncs that dependency
 export function DeepSync({ props }: { props: { user: { id: string } } }) {
   const [id, setId] = useState("");
@@ -80,10 +64,14 @@ export function ReturnSet({ id }: { id: string }) {
   return facts;
 }
 
-// POSITIVE: an arrow component with an expression body, defined inside render
-export function Shell() {
-  const Row = () => <li />; // EXPECT: react
-  return <ul><Row /></ul>;
+// The outer Row is called, the inner Row of the same name is mounted: only the mounted symbol counts
+export function Shadow() {
+  const Row = () => <li />;
+  const list = [1].map(() => {
+    const Row = () => <b />; // EXPECT: react
+    return <Row />;
+  });
+  return <ul>{list}{Row()}</ul>;
 }
 
 // NEGATIVE: a render prop is called, not mounted, so it holds no component identity

@@ -21,7 +21,7 @@ export default defineRule({
   },
   check(ctx) {
     ctx.walk((node) => {
-      if (!ts.isCallExpression(node) || node.arguments.length === 0) return;
+      if (!ts.isCallExpression(node)) return;
 
       const firstArg = node.arguments[0];
       if (!firstArg) return;

@@ -65,21 +65,30 @@ function isMemoCallback(fn: ts.Node, checker: ts.TypeChecker): boolean {
   return ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn) && isReactHook(fn.parent, checker, "useMemo");
 }
 
-// The symbols a function mounts as JSX tags (<Inner />), read once per function; a helper called as row() is none
-function mountedSymbols(scope: ts.Node, checker: ts.TypeChecker, cache: Map<ts.Node, Set<ts.Symbol>>): Set<ts.Symbol> {
+// The tags a function mounts (<Inner />) by their written name, read once per function; a helper called as row() is none
+function mountedTags(scope: ts.Node, cache: Map<ts.Node, Map<string, ts.Identifier[]>>): Map<string, ts.Identifier[]> {
   const cached = cache.get(scope);
   if (cached) return cached;
-  const mounted = new Set<ts.Symbol>();
+  const tags = new Map<string, ts.Identifier[]>();
   function scan(n: ts.Node): void {
     if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName)) {
-      const sym = checker.getSymbolAtLocation(n.tagName);
-      if (sym) mounted.add(sym);
+      const named = tags.get(n.tagName.text);
+      if (named) named.push(n.tagName);
+      else tags.set(n.tagName.text, [n.tagName]);
     }
     ts.forEachChild(n, scan);
   }
   scan(scope);
-  cache.set(scope, mounted);
-  return mounted;
+  cache.set(scope, tags);
+  return tags;
+}
+
+// The scope mounts the name as a tag of the same symbol; the written name only prefilters, a shadowing Inner is no mount
+function isMounted(name: ts.Identifier, scope: ts.Node, checker: ts.TypeChecker, cache: Map<ts.Node, Map<string, ts.Identifier[]>>): boolean {
+  const tags = mountedTags(scope, cache).get(name.text);
+  if (!tags) return false;
+  const symbol = checker.getSymbolAtLocation(name);
+  return symbol !== undefined && tags.some((tag) => checker.getSymbolAtLocation(tag) === symbol);
 }
 
 // Check if setState call is guarded (safe constant arg or arg references dependency symbols)
@@ -112,17 +121,16 @@ export default defineRule({
     // JSX parses only in JSX files; hooks and their effects live in .ts files as well
     const jsx = ctx.sourceFile.languageVariant === ts.LanguageVariant.JSX;
     const stateHooks = ctx.options.stateHooks ? new Set(ctx.options.stateHooks as string[]) : STATE_HOOKS;
-    const mounted = new Map<ts.Node, Set<ts.Symbol>>();
+    const mounted = new Map<ts.Node, Map<string, ts.Identifier[]>>();
 
     ctx.walk((node) => {
       // no-nested-component: a function mounted as a JSX tag (<Inner />) inside the function that defines it
       if (jsx && (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && !ctx.isSubCheckDisabled("nested-component")) {
         // Its name: a declaration's own, or what it is bound or assigned to (const Inner = () => <i />)
         const name = ts.getNameOfDeclaration(node);
-        const symbol = name && ts.isIdentifier(name) ? ctx.checker.getSymbolAtLocation(name) : undefined;
         // The render it sits in: the nearest enclosing function or method, unless useMemo keeps it
-        const parentFn = symbol && ts.findAncestor(node.parent, ts.isFunctionLike);
-        if (symbol && parentFn && mountedSymbols(parentFn, ctx.checker, mounted).has(symbol) && !isMemoCallback(parentFn, ctx.checker)) {
+        const parentFn = name && ts.isIdentifier(name) ? ts.findAncestor(node.parent, ts.isFunctionLike) : undefined;
+        if (name && ts.isIdentifier(name) && parentFn && isMounted(name, parentFn, ctx.checker, mounted) && !isMemoCallback(parentFn, ctx.checker)) {
           ctx.reportAt(node, "Component defined inside render — extract to module scope to avoid re-mount on every render", { action: "extract-component", pattern: "const Inner = () => <JSX/>; // at module scope", reference: "https://react.dev/reference/rules" }, "nested-component");
         }
       }
