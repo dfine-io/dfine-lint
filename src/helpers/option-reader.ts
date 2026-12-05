@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 /** Checked readers for one rule's `ruleOptions` values, one per shape. Each returns the project's value when it
  *  has the reader's shape and the default when the key is unset (undefined or null). Any other value throws
  *  `ruleOptions["<rule>"].<key>: expected …`, which ends the run with a config error. A list or set reader also
@@ -20,11 +22,18 @@ const isString = (value: unknown): value is string => typeof value === "string";
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const isStringPair = (value: unknown): value is readonly [string, string] =>
   Array.isArray(value) && value.length === 2 && value.every(isString);
+// Only an object literal maps names to lists; a Map or a class instance has no own entries to read
+const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> => {
+  if (typeof value !== "object" || value === null) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
 
 /** The readers for one rule's `ruleOptions[ruleId]`; the engine builds them once per rule and run */
 export function createOptionReader(ruleId: string, options: Readonly<Record<string, unknown>>): OptionReader {
   const fail = (path: string, expected: string, value: unknown): never => {
-    throw new Error(`ruleOptions["${ruleId}"].${path}: expected ${expected}, got ${JSON.stringify(value)}`);
+    // inspect prints any value, a BigInt, a Set or a cyclic object included, where JSON.stringify throws
+    throw new Error(`ruleOptions["${ruleId}"].${path}: expected ${expected}, got ${inspect(value, { breakLength: Infinity })}`);
   };
   // A list, a Set from a TS config, or one element standing for a one-element list
   const listOf = <T>(path: string, value: unknown, isElement: (item: unknown) => item is T, expected: string): T[] => {
@@ -65,7 +74,7 @@ export function createOptionReader(ruleId: string, options: Readonly<Record<stri
     stringLists: (key, fallback) => {
       const value = options[key];
       if (isUnset(value)) return fallback;
-      if (typeof value !== "object" || Array.isArray(value) || value instanceof Set) return fail(key, "a map of names to string lists", value);
+      if (!isPlainObject(value)) return fail(key, "a map of names to string lists", value);
       const lists: Record<string, readonly string[]> = {};
       for (const [name, list] of Object.entries(value)) lists[name] = listOf(`${key}.${name}`, list, isString, "a string or a list of strings");
       return lists;

@@ -1,9 +1,9 @@
 // Flags child_process exec()/execSync() with a parameter-derived command (command injection).
 // exec/execSync spawn a shell, so a tainted command string is injectable; execFile/spawn with an
 // argument array are intentionally NOT flagged. Allows static command literals.
-// Self-contained: resolves the callee into Node's child_process module (alias-proof) + inlines parameter-taint.
+// Resolves the callee into Node's child_process module (alias-proof); parameter taint comes from the SDK.
 import ts from "typescript";
-import { defineRule, resolveCallee } from "@dfine-io-gmbh/dlint";
+import { defineRule, resolveCallee, tracesToParameter } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -21,41 +21,12 @@ export default defineRule({
     const shellMethods = ctx.ruleOption.stringSet("shellMethods", SHELL_METHODS);
     const checker = ctx.checker;
 
-    function tracesToParameter(node: ts.Node, seen: Set<ts.Node> = new Set()): boolean {
-      if (ts.isIdentifier(node)) {
-        const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
-        if (!decl || seen.has(decl)) return false;
-        if (ts.isParameter(decl)) return true;
-        if (ts.isVariableDeclaration(decl) && decl.initializer) {
-          seen.add(decl);
-          return tracesToParameter(decl.initializer, seen);
-        }
-        return false;
-      }
-      if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
-        return tracesToParameter(node.expression, seen);
-      if (ts.isTemplateExpression(node))
-        return node.templateSpans.some((s) => tracesToParameter(s.expression, seen));
-      if (
-        ts.isBinaryExpression(node) &&
-        node.operatorToken.kind === ts.SyntaxKind.PlusToken
-      )
-        return tracesToParameter(node.left, seen) || tracesToParameter(node.right, seen);
-      if (
-        ts.isParenthesizedExpression(node) ||
-        ts.isAsExpression(node) ||
-        ts.isNonNullExpression(node)
-      )
-        return tracesToParameter(node.expression, seen);
-      return false;
-    }
-
     ctx.walk((node) => {
       if (!ts.isCallExpression(node) || node.arguments.length === 0) return;
       const callee = resolveCallee(node, checker);
       if (!callee || callee.moduleName !== "child_process" || !shellMethods.has(callee.name)) return;
       const cmd = node.arguments[0];
-      if (!cmd || !tracesToParameter(cmd)) return;
+      if (!cmd || !tracesToParameter(cmd, checker)) return;
       ctx.reportAt(
         cmd,
         `Command injection: ${callee.name}() runs a shell with a parameter-derived command — use execFile()/spawn() with an argument array`,

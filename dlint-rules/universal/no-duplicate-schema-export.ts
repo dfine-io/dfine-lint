@@ -15,12 +15,11 @@ const IGNORE_PATHS: string[] = [];
 
 type DuplicateMap = Map<string, readonly string[]>;
 
-const duplicateCache = new WeakMap<ts.Program, { key: string; map: DuplicateMap }>();
+const duplicateCache = new WeakMap<ts.Program, DuplicateMap>();
 
-function isExportedStatement(node: ts.Statement): boolean {
-  if (!ts.canHaveModifiers(node)) return false;
-  const mods = ts.getModifiers(node);
-  return mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
+// An exported const by name; the combined flags climb from the declaration to its VariableStatement
+function isExportedName(decl: ts.VariableDeclaration): decl is ts.VariableDeclaration & { name: ts.Identifier } {
+  return ts.isIdentifier(decl.name) && (ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Export) !== 0;
 }
 
 // A zod schema: ZodType / $ZodType or a base of it, also inside the intersection .brand() or a guard .refine() returns
@@ -43,9 +42,9 @@ function buildDuplicateMap(
     if (!isProjectSourceFile(sf)) continue;
     if (ignorePaths.some((p) => sf.fileName.includes(p))) continue;
     for (const stmt of sf.statements) {
-      if (!ts.isVariableStatement(stmt) || !isExportedStatement(stmt)) continue;
+      if (!ts.isVariableStatement(stmt)) continue;
       for (const decl of stmt.declarationList.declarations) {
-        if (!ts.isIdentifier(decl.name)) continue;
+        if (!isExportedName(decl)) continue;
         const list = byName.get(decl.name.text) ?? [];
         list.push({ file: sf.fileName, name: decl.name });
         byName.set(decl.name.text, list);
@@ -70,24 +69,17 @@ export default defineRule({
   },
   check(ctx) {
     const ignorePaths = ctx.ruleOption.strings("ignorePaths", IGNORE_PATHS);
-    const cacheKey = ignorePaths.join("\n");
-    let cached = duplicateCache.get(ctx.program);
-    if (!cached || cached.key !== cacheKey) {
-      cached = {
-        key: cacheKey,
-        map: buildDuplicateMap(ctx.program, ctx.checker, ignorePaths),
-      };
-      duplicateCache.set(ctx.program, cached);
-    }
-    const dupes = cached.map;
+    // Each run builds its own program and keeps its options, so the program alone keys the map
+    let dupes = duplicateCache.get(ctx.program);
+    if (!dupes) duplicateCache.set(ctx.program, (dupes = buildDuplicateMap(ctx.program, ctx.checker, ignorePaths)));
 
     if (dupes.size === 0) return;
 
     ctx.walk((node) => {
-      if (!ts.isVariableStatement(node) || !isExportedStatement(node)) return;
+      if (!ts.isVariableStatement(node)) return;
 
       for (const decl of node.declarationList.declarations) {
-        if (!ts.isIdentifier(decl.name)) continue;
+        if (!isExportedName(decl)) continue;
         const files = dupes.get(decl.name.text);
         if (!files || !files.includes(ctx.sourceFile.fileName)) continue;
 

@@ -11,8 +11,8 @@ const ARRAY_CALLBACK_METHODS_REQUIRING_RETURN = new Set(["map", "filter", "find"
 // ===========================================================================
 
 // The executor's second parameter rejects, whatever it is called: new Promise((res, fail) => fail("x"))
-function isPromiseRejectParam(id: ts.Identifier, checker: ts.TypeChecker): boolean {
-  const sym = checker.getSymbolAtLocation(id);
+// It takes the callee symbol resolveCallee already found; a parameter is never an alias
+function isPromiseRejectParam(sym: ts.Symbol | undefined, checker: ts.TypeChecker): boolean {
   if (!sym?.valueDeclaration || !ts.isParameter(sym.valueDeclaration)) return false;
   const fn = sym.valueDeclaration.parent;
   if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
@@ -107,15 +107,10 @@ export default defineRule({
         if (!ts.isIdentifier(node.expression)) return;
         const condSym = ctx.checker.getSymbolAtLocation(node.expression);
         if (!condSym) return;
-        let modified = false;
-        function checkModification(n: ts.Node): void {
-          if (modified) return;
-          // A write only: assignment, ++/--, destructuring or a for-in/of head; a comparison or !x reads
-          if (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === condSym) { modified = true; return; }
-          ts.forEachChild(n, checkModification);
-        }
-        checkModification(node.statement);
-        if (!modified) {
+        // A write only: assignment, ++/--, destructuring or a for-in/of head; a comparison or !x reads
+        const isModified = (n: ts.Node): boolean =>
+          (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === condSym) || (ts.forEachChild(n, isModified) ?? false);
+        if (!isModified(node.statement)) {
           ctx.reportAt(node.expression, "Update loop condition variable inside loop body -- currently never modified", {
             action: "fix-loop", pattern: "Ensure loop variable is updated or use a different exit condition",
           });
@@ -124,7 +119,7 @@ export default defineRule({
 
       // 8. prefer-promise-reject-errors — reject() with non-Error argument
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.arguments.length > 0 &&
-          isPromiseRejectParam(node.expression, ctx.checker)) {
+          isPromiseRejectParam(callee?.symbol, ctx.checker)) {
         const arg = node.arguments[0];
         if (!arg) return;
         if (ts.isStringLiteral(arg) || ts.isNumericLiteral(arg) || ts.isTemplateExpression(arg) ||
@@ -165,16 +160,9 @@ function isAsyncVoidCallback(callback: ts.ArrowFunction | ts.FunctionExpression,
 }
 
 function hasNestedReturn(block: ts.Block): boolean {
-  let found = false;
-  function walk(n: ts.Node): void {
-    if (found) return;
-    if (ts.isReturnStatement(n)) { found = true; return; }
-    // A nested function form returns for itself, object methods and accessors too
-    if (ts.isFunctionLike(n)) return;
-    ts.forEachChild(n, walk);
-  }
-  ts.forEachChild(block, walk);
-  return found;
+  // A nested function form returns for itself, object methods and accessors too; forEachChild stops at the first true
+  const walk = (n: ts.Node): boolean => ts.isReturnStatement(n) || (!ts.isFunctionLike(n) && (ts.forEachChild(n, walk) ?? false));
+  return ts.forEachChild(block, walk) ?? false;
 }
 
 // True when the symbol is read before the last await of the expression resumes; nested functions run later

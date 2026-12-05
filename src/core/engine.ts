@@ -11,8 +11,25 @@ import type {
   RuleDefinition,
   DlintConfig,
   LintTimings,
+  ReferenceIndex,
 } from "../types.js";
 import type { SeverityPolicy } from "../config/severity.js";
+
+// A ReferenceIndex that runs `build` on its first read, so a run whose rules never read it never pays the walk
+function lazyReferenceIndex(build: () => ReferenceIndex): ReferenceIndex {
+  let index: ReferenceIndex | undefined;
+  const read = (): ReferenceIndex => (index ??= build());
+  return {
+    get size() { return read().size; },
+    get: (key) => read().get(key),
+    has: (key) => read().has(key),
+    forEach: (callback, thisArg) => read().forEach(callback, thisArg),
+    entries: () => read().entries(),
+    keys: () => read().keys(),
+    values: () => read().values(),
+    [Symbol.iterator]: () => read()[Symbol.iterator](),
+  };
+}
 
 export function lint(
   opts: CliOptions,
@@ -37,8 +54,14 @@ export function lint(
     }
   }
   const typesAt = performance.now();
-  const referenceIndex = buildReferenceIndex(program, checker);
-  const referencesAt = performance.now();
+  // The index walks every identifier of the project, so it is built when the first rule reads it
+  let referencesMs = 0;
+  const referenceIndex = lazyReferenceIndex(() => {
+    const from = performance.now();
+    const index = buildReferenceIndex(program, checker);
+    referencesMs = performance.now() - from;
+    return index;
+  });
   const referencesDir = config.referencesDir ?? ".dlint/references";
 
   const selected =
@@ -83,15 +106,17 @@ export function lint(
         ruleOption,
       } satisfies RuleContext;
       const ruleStart = performance.now();
+      const referencesBefore = referencesMs;
       rule.check(context);
-      ruleMs.set(rule.id, (ruleMs.get(rule.id) ?? 0) + performance.now() - ruleStart);
+      // A lazy index build counts as the references phase, not as the rule that read the index first
+      ruleMs.set(rule.id, (ruleMs.get(rule.id) ?? 0) + performance.now() - ruleStart - (referencesMs - referencesBefore));
     }
 
   }
   const endAt = performance.now();
   const ms = (from: number, to: number): number => Math.round(to - from);
   const timings = {
-    phases: { files: ms(start, filesAt), program: ms(filesAt, programAt), types: ms(programAt, typesAt), references: ms(typesAt, referencesAt), rules: ms(referencesAt, endAt), cache: 0 },
+    phases: { files: ms(start, filesAt), program: ms(filesAt, programAt), types: ms(programAt, typesAt), references: Math.round(referencesMs), rules: Math.round(endAt - typesAt - referencesMs), cache: 0 },
     rules: [...ruleMs].map(([ruleId, total]) => ({ ruleId, ms: Math.round(total) })).sort((a, b) => b.ms - a.ms),
   } satisfies LintTimings;
 

@@ -1,13 +1,14 @@
 // Prevents Server-Side Request Forgery in Server Actions.
 // Flags fetch() calls where the URL is derived from function parameters.
 // Allows static URLs and non-parameter template literals.
-// Traces parameter flow through variable declarations and property accesses.
+// Traces parameter flow through the SDK's tracesToParameter: variables, member access, casts, templates, +.
 import ts from "typescript";
 import {
   defineRule,
   hasDirective,
   getExportedFunctions,
   resolveCallee,
+  tracesToParameter,
 } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
@@ -22,19 +23,7 @@ export default defineRule({
     for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
       if (fn.body) exportedBodies.add(fn.body);
     }
-    function isParameterDerived(node: ts.Node): boolean {
-      if (ts.isIdentifier(node)) {
-        const sym = ctx.checker.getSymbolAtLocation(node);
-        const decl = sym?.valueDeclaration;
-        if (!decl) return false;
-        if (ts.isParameter(decl)) return true;
-        if (ts.isVariableDeclaration(decl) && decl.initializer)
-          return isParameterDerived(decl.initializer);
-        return false;
-      }
-      if (ts.isPropertyAccessExpression(node)) return isParameterDerived(node.expression);
-      return false;
-    }
+    const isParameterDerived = (node: ts.Node): boolean => tracesToParameter(node, ctx.checker);
 
     // Stateful traversal — track inExported as descent state (O(1) per node vs O(depth))
     function walkNode(node: ts.Node, inExported: boolean): void {

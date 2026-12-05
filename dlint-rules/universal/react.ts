@@ -37,18 +37,14 @@ function isReactStateSetterCall(call: ts.CallExpression, checker: ts.TypeChecker
 }
 
 // Check if any identifier in the node resolves to one of the given symbols
-function refsAnySymbol(node: ts.Node, symbols: Set<ts.Symbol>, checker: ts.TypeChecker): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    if (ts.isIdentifier(n)) {
-      const sym = valueSymbolOf(n, checker);
-      if (sym && symbols.has(sym)) found = true;
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(node);
-  return found;
+function refsAnySymbol(node: ts.Node, symbols: ReadonlySet<ts.Symbol>, checker: ts.TypeChecker): boolean {
+  // An identifier has no children; forEachChild stops at the first true
+  const scan = (n: ts.Node): boolean => {
+    if (!ts.isIdentifier(n)) return ts.forEachChild(n, scan) ?? false;
+    const sym = valueSymbolOf(n, checker);
+    return !!sym && symbols.has(sym);
+  };
+  return scan(node);
 }
 
 // Check if setState arg is a safe constant (empty array, new expression, boolean/null literal)

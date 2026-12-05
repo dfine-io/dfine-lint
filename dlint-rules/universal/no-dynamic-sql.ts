@@ -99,8 +99,7 @@ export default defineRule({
         ts.isCallExpression(node) &&
         ts.isPropertyAccessExpression(node.expression) &&
         node.expression.name.text === "execute" &&
-        isDbCall(node, ctx.checker, drizzleMethods, "drizzle-orm") &&
-        node.arguments.length > 0
+        isDbCall(node, ctx.checker, drizzleMethods, "drizzle-orm")
       ) {
         const arg = node.arguments[0];
         if (!arg) return;

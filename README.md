@@ -178,7 +178,7 @@ These constraints need types and cross-file information, so a text-based linter 
 <details>
 <summary><strong>Duplication</strong>: copy-paste and complexity</summary>
 
-- `semantic-clone`: Finds functions that do the same thing with a different look (type-equivalent + similar body).
+- `semantic-clone`: Finds functions that do the same thing with a different look (type-equivalent + similar body). It skips the pairs `syntactic-clone` reports, so when you change that rule's `minCloneSimilarity` or `minStatements`, set `minSyntacticThreshold` or `minSyntacticStatements` here to the same value.
 - `syntactic-clone`: Finds near-identical copy-pasted blocks across files.
 - `complexity`: Flags functions that are too deep, too long, or too branchy.
 
@@ -370,6 +370,7 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `isTypeOnlyImport`          | Does an import or re-export pull no runtime value?           |
 | `isWriteTarget`             | Is the expression assigned, incremented or deleted?          |
 | `valueSymbolOf`             | The variable an identifier names, `{ a }` shorthand included |
+| `tracesToParameter`         | Does an expression carry a function parameter's value?       |
 | `isSameReference`           | Do two expressions name the same variable or property?       |
 | `isThenable`                | Does the type have a callable `then`?                        |
 | `tokenizeFile`              | Extract normalized token blocks for clone detection          |
@@ -462,7 +463,7 @@ export default {
 
 Each `CONFIG` const maps to a camelCase option key (`MAX_LINES` → `maxLines`, `CONSTANTS_DIR` → `constantsDir`). Options apply across all files and combine freely with `overrides` (severity, file scope) and `groups`.
 
-dlint checks each value against the shape the rule reads. A wrong one stops the run with exit code 2 and names the rule and the key, for example `dlint: ruleOptions["complexity"].maxDepth: expected a number, got "5"`. A list option also takes one value, so `syncIo: "openSync"` reads as `["openSync"]`. The check runs when the rule runs, so a rule that is off or matches no file leaves its options unchecked.
+dlint checks each value against the shape the rule reads. A wrong one stops the run with exit code 2 and names the rule and the key, for example `dlint: ruleOptions["complexity"].maxDepth: expected a number, got '5'`. A list option also takes one value, so `syncIo: "openSync"` reads as `["openSync"]`. The check runs when the rule runs, so a rule that is off or matches no file leaves its options unchecked.
 
 ## CLI
 

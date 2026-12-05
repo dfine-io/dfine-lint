@@ -40,19 +40,18 @@ function matchHookKind(
   return null;
 }
 
+// A function nested in body runs on its own schedule, so the body's own scans skip it
+function isNestedFunction(n: ts.Node, body: ts.Node | undefined): boolean {
+  return n !== body && (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n));
+}
+
 function collectHookDecls(
   fn: ts.FunctionLikeDeclaration,
   checker: ts.TypeChecker,
 ): HookDecl[] {
   const results: HookDecl[] = [];
   function scan(n: ts.Node): void {
-    if (
-      n !== fn.body &&
-      (ts.isArrowFunction(n) ||
-        ts.isFunctionExpression(n) ||
-        ts.isFunctionDeclaration(n))
-    )
-      return;
+    if (isNestedFunction(n, fn.body)) return;
     if (
       ts.isVariableDeclaration(n) &&
       n.initializer &&
@@ -60,7 +59,7 @@ function collectHookDecls(
     ) {
       const hookName = matchHookKind(n.initializer, checker);
       if (hookName) {
-        if (ts.isArrayBindingPattern(n.name) && n.name.elements.length >= 1) {
+        if (ts.isArrayBindingPattern(n.name)) {
           const el = n.name.elements[0];
           if (el && ts.isBindingElement(el) && ts.isIdentifier(el.name)) {
             results.push({
@@ -112,9 +111,7 @@ function getRefSymbol(
 }
 
 function isBooleanType(type: ts.Type): boolean {
-  if (type.flags & ts.TypeFlags.Boolean) return true;
-  if (type.flags & ts.TypeFlags.BooleanLiteral) return true;
-  return false;
+  return (type.flags & (ts.TypeFlags.Boolean | ts.TypeFlags.BooleanLiteral)) !== 0;
 }
 
 function isDomRef(refDecl: HookDecl): boolean {
@@ -138,32 +135,22 @@ function hasObjectMember(type: ts.Type): boolean {
   return type.types.some((t) => Boolean(t.flags & ts.TypeFlags.Object));
 }
 
+// True when `hit` holds for a node of body outside its nested functions; forEachChild stops at the first true
+function someInOwnBody(body: ts.Node, hit: (n: ts.Node) => boolean): boolean {
+  const scan = (n: ts.Node): boolean => !isNestedFunction(n, body) && (hit(n) || (ts.forEachChild(n, scan) ?? false));
+  return scan(body);
+}
+
 function calledSetterInBody(
   body: ts.Node,
   setters: ReadonlySet<ts.Symbol>,
   checker: ts.TypeChecker,
 ): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    if (
-      n !== body &&
-      (ts.isArrowFunction(n) ||
-        ts.isFunctionExpression(n) ||
-        ts.isFunctionDeclaration(n))
-    )
-      return;
-    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
-      const sym = checker.getSymbolAtLocation(n.expression);
-      if (sym && setters.has(sym)) {
-        found = true;
-        return;
-      }
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(body);
-  return found;
+  return someInOwnBody(body, (n) => {
+    if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+    const sym = checker.getSymbolAtLocation(n.expression);
+    return !!sym && setters.has(sym);
+  });
 }
 
 function wroteRefCurrentInBody(
@@ -171,32 +158,11 @@ function wroteRefCurrentInBody(
   refs: ReadonlySet<ts.Symbol>,
   checker: ts.TypeChecker,
 ): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    if (
-      n !== body &&
-      (ts.isArrowFunction(n) ||
-        ts.isFunctionExpression(n) ||
-        ts.isFunctionDeclaration(n))
-    )
-      return;
-    if (
-      ts.isPropertyAccessExpression(n) &&
-      n.name.text === "current" &&
-      ts.isIdentifier(n.expression) &&
-      isWriteTarget(n)
-    ) {
-      const sym = checker.getSymbolAtLocation(n.expression);
-      if (sym && refs.has(sym)) {
-        found = true;
-        return;
-      }
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(body);
-  return found;
+  return someInOwnBody(body, (n) => {
+    if (!ts.isPropertyAccessExpression(n) || n.name.text !== "current" || !ts.isIdentifier(n.expression) || !isWriteTarget(n)) return false;
+    const sym = checker.getSymbolAtLocation(n.expression);
+    return !!sym && refs.has(sym);
+  });
 }
 
 // Some callback or nested function writes both sides in one body: the test decides what both sides are
@@ -204,23 +170,11 @@ function hasCoupledCallback(
   fnBody: ts.Node,
   writesBoth: (body: ts.Block) => boolean,
 ): boolean {
-  let coupled = false;
-  function walk(n: ts.Node): void {
-    if (coupled) return;
-    if (
-      (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) &&
-      n.body &&
-      ts.isBlock(n.body)
-    ) {
-      if (writesBoth(n.body)) {
-        coupled = true;
-        return;
-      }
-    }
-    ts.forEachChild(n, walk);
-  }
-  walk(fnBody);
-  return coupled;
+  const walk = (n: ts.Node): boolean => {
+    const own = (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) && n.body && ts.isBlock(n.body) ? n.body : undefined;
+    return (own !== undefined && writesBoth(own)) || (ts.forEachChild(n, walk) ?? false);
+  };
+  return walk(fnBody);
 }
 
 export default defineRule({

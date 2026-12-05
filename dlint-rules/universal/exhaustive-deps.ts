@@ -151,15 +151,14 @@ function collectCallbackDeps(
   const deps = new Set<string>();
 
   function visit(n: ts.Node): void {
+    // An identifier has no children, so each skip below only ends its visit
     if (ts.isIdentifier(n)) {
       if (isSkippableIdentifier(n)) {
-        ts.forEachChild(n, visit);
         return;
       }
 
       const sym = valueSymbolOf(n, checker);
       if (!sym) {
-        ts.forEachChild(n, visit);
         return;
       }
       const resolved = resolveSymbol(checker, sym);
@@ -167,25 +166,21 @@ function collectCallbackDeps(
       const valueDecl =
         resolved.valueDeclaration ?? resolved.declarations?.[0];
       if (!valueDecl) {
-        ts.forEachChild(n, visit);
         return;
       }
 
       // Must be declared in component scope
       if (!isDeclaredBetween(valueDecl, componentFn, callback)) {
-        ts.forEachChild(n, visit);
         return;
       }
 
       // Skip identity-stable hook values
       if (isStableHookValue(valueDecl, checker, stableSetterHooks, stableValueHooks)) {
-        ts.forEachChild(n, visit);
         return;
       }
 
       // Skip self-reference (const fn = useCallback(() => fn(), []))
       if (isSelfReference(valueDecl, callback)) {
-        ts.forEachChild(n, visit);
         return;
       }
 

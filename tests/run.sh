@@ -241,6 +241,7 @@ if [ -d "$OS_ISLAND" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "option-shape" ]; }; t
   verdict option-shape:single "$(expected_lines "$OS_ISLAND/src/x.ts")" "$actual"
   DLINT_OPTION_CASE=scalar guard_case option-shape:scalar 2 'ruleOptions\["performance"\]\.maxChainDepth: expected a number' "$OS_ISLAND" --rules performance
   DLINT_OPTION_CASE=element guard_case option-shape:element 2 'ruleOptions\["performance"\]\.syncIo: expected a list of strings' "$OS_ISLAND" --rules performance
+  DLINT_OPTION_CASE=map guard_case option-shape:map 2 'ruleOptions\["effect-cleanup"\]\.cleanupMap: expected a map of names' "$OS_ISLAND" --rules effect-cleanup
 fi
 
 # config-guard: a tsconfig that gives no reliable file set must stop the run with exit 2 and a friendly

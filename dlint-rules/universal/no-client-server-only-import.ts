@@ -3,7 +3,7 @@
 // A chain ending at `import "server-only"` or a server-only package (db/SDK/node-builtin) is a violation.
 import ts from "typescript";
 import { relative } from "node:path";
-import { builtinModules } from "node:module";
+import { isBuiltin } from "node:module";
 import { collectValueImports, defineRule, hasDirective, isProjectSourceFile, resolveImportedModule } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
@@ -12,13 +12,11 @@ import { collectValueImports, defineRule, hasDirective, isProjectSourceFile, res
 // Deterministic server-only roots — no curated package list:
 //   1. The `server-only` marker package (explicit boundary declaration, SSOT).
 //   2. `next/headers` / `next/cache` (Next's own server-only APIs).
-//   3. Node builtins — derived from Node's own `builtinModules`, the runtime definition itself.
+//   3. Node builtins — Node's own `isBuiltin`, the runtime definition itself, bare and `node:` names alike.
 // External SDKs (stripe/@aws-sdk/@clerk-server/@upstash) carry no marker and expose only types,
 // so no static tool can auto-detect them — they must sit behind a `server-only`-marked wrapper.
 const NEXT_SERVER_APIS = new Set(["server-only", "next/headers", "next/cache"]);
 // ===========================================================================
-
-const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((m: string) => `node:${m}`)]);
 
 type ChainResult = readonly string[] | null;
 const reachCache = new WeakMap<ts.Program, Map<string, ChainResult>>();
@@ -26,7 +24,7 @@ type Walk = { chains: Map<string, ChainResult>; seen: Set<string> }; // chains k
 
 // A builtin name an installed package resolves (the npm events or buffer polyfill) is that package, not the builtin
 function isServerOnlyRoot(specifier: string, resolved: ts.ResolvedModuleFull | undefined, nextServerApis: ReadonlySet<string>): boolean {
-  return nextServerApis.has(specifier) || (NODE_BUILTINS.has(specifier) && resolved === undefined);
+  return nextServerApis.has(specifier) || (isBuiltin(specifier) && resolved === undefined);
 }
 
 // DFS: does `filePath` (transitively, via value imports) reach a server-only source?

@@ -38,32 +38,20 @@ export default defineRule({
       const callee = resolveCallee(node, ctx.checker);
 
       // Sub-check 1: useShallow with single-field selector
-      if (callee?.packageName === "zustand" && callee.name === "useShallow" && node.arguments.length > 0) {
+      if (callee?.packageName === "zustand" && callee.name === "useShallow") {
         const [arg] = node.arguments;
-        if (!arg) return;
-        if (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) {
-          const body = arg.body;
-          if (
-            ts.isParenthesizedExpression(body) ||
-            ts.isObjectLiteralExpression(body)
-          ) {
-            const obj = ts.isParenthesizedExpression(body)
-              ? body.expression
-              : body;
-            if (
-              ts.isObjectLiteralExpression(obj) &&
-              obj.properties.length === 1
-            ) {
-              ctx.reportAt(
-                node,
-                "useShallow with single field — use direct selector instead",
-                {
-                  action: "simplify-selector",
-                  pattern:
-                    "const value = useStore((s) => s.field) — no useShallow needed",
-                }
-              );
-            }
+        if (arg && (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg))) {
+          const obj = ts.isParenthesizedExpression(arg.body) ? arg.body.expression : arg.body;
+          if (ts.isObjectLiteralExpression(obj) && obj.properties.length === 1) {
+            ctx.reportAt(
+              node,
+              "useShallow with single field — use direct selector instead",
+              {
+                action: "simplify-selector",
+                pattern:
+                  "const value = useStore((s) => s.field) — no useShallow needed",
+              }
+            );
           }
         }
       }
@@ -81,10 +69,8 @@ export default defineRule({
             ts.isArrowFunction(effectBody) ||
             ts.isFunctionExpression(effectBody)
           ) {
-            // AST-based store READ detection (exclude writes/setters)
-            let hasStoreRead = false;
-            function findStoreRead(n: ts.Node): void {
-              if (hasStoreRead) return;
+            // AST-based store READ detection (exclude writes/setters); forEachChild stops at the first true
+            const findStoreRead = (n: ts.Node): boolean => {
               // useXxxStore.getState().xxx — only flag reads, not set/cleanup/reset calls
               if (
                 ts.isPropertyAccessExpression(n) &&
@@ -92,32 +78,15 @@ export default defineRule({
                 ts.isIdentifier(n.expression) &&
                 isZustandStoreType(n.expression, ctx.checker)
               ) {
-                // Check parent: .getState().someAction() is a setter/action, not a read
+                // useXxxStore.getState().actionName() is a write/action, not a read
                 const access = n.parent;
-                if (
-                  ts.isCallExpression(access) &&
-                  ts.isPropertyAccessExpression(access.parent) &&
-                  ts.isCallExpression(access.parent.parent)
-                ) {
-                  // useXxxStore.getState().actionName() — this is a write/action, skip
-                  return;
-                }
-                hasStoreRead = true;
-                return;
+                return !(ts.isCallExpression(access) && ts.isPropertyAccessExpression(access.parent) && ts.isCallExpression(access.parent.parent));
               }
               // useXxxStore(selector) — direct hook call reads state
-              if (
-                ts.isCallExpression(n) &&
-                ts.isIdentifier(n.expression) &&
-                isZustandStoreType(n.expression, ctx.checker)
-              ) {
-                hasStoreRead = true;
-                return;
-              }
-              ts.forEachChild(n, findStoreRead);
-            }
-            findStoreRead(effectBody.body);
-            if (hasStoreRead) {
+              if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && isZustandStoreType(n.expression, ctx.checker)) return true;
+              return ts.forEachChild(n, findStoreRead) ?? false;
+            };
+            if (findStoreRead(effectBody.body)) {
               ctx.reportAt(
                 node,
                 "Store read in once-run useEffect — pass as prop instead",
@@ -132,36 +101,32 @@ export default defineRule({
         }
       }
 
-      // Sub-check 3: Multi-field store selector without useShallow
+      // Sub-check 3: Multi-field store selector without useShallow; the store type query runs last
+      const [selector] = node.arguments;
       if (
+        selector &&
+        (ts.isArrowFunction(selector) || ts.isFunctionExpression(selector)) &&
         ts.isIdentifier(node.expression) &&
-        isZustandStoreType(node.expression, ctx.checker) &&
-        node.arguments.length >= 1 &&
         !ctx.isSubCheckDisabled("multi-field-selector-without-shallow")
       ) {
-        const [selector] = node.arguments;
+        const inner = ts.isParenthesizedExpression(selector.body)
+          ? selector.body.expression
+          : selector.body;
         if (
-          selector &&
-          (ts.isArrowFunction(selector) || ts.isFunctionExpression(selector))
+          ts.isObjectLiteralExpression(inner) &&
+          inner.properties.length >= multiFieldMin &&
+          isZustandStoreType(node.expression, ctx.checker)
         ) {
-          const inner = ts.isParenthesizedExpression(selector.body)
-            ? selector.body.expression
-            : selector.body;
-          if (
-            ts.isObjectLiteralExpression(inner) &&
-            inner.properties.length >= multiFieldMin
-          ) {
-            ctx.reportAt(
-              node.expression,
-              `Multi-field store selector without useShallow — wraps ${inner.properties.length} fields causing per-field re-renders`,
-              {
-                action: "wrap-with-useshallow",
-                pattern:
-                  "Wrap the selector with useShallow to prevent per-field re-renders - useStore(useShallow((s) => ({ a: s.a, b: s.b })))",
-              },
-              "multi-field-selector-without-shallow",
-            );
-          }
+          ctx.reportAt(
+            node.expression,
+            `Multi-field store selector without useShallow — wraps ${inner.properties.length} fields causing per-field re-renders`,
+            {
+              action: "wrap-with-useshallow",
+              pattern:
+                "Wrap the selector with useShallow to prevent per-field re-renders - useStore(useShallow((s) => ({ a: s.a, b: s.b })))",
+            },
+            "multi-field-selector-without-shallow",
+          );
         }
       }
     });

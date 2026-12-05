@@ -269,50 +269,34 @@ export default defineRule({
         }
       }
 
-      // Sub-check 8: prefer-readonly — T[] parameter never mutated in function body
+      // Sub-check 8: prefer-readonly — annotated T[] parameter never mutated in function body; the annotation test runs before the type query
       if (
         ts.isParameter(node) &&
-        ts.isIdentifier(node.name)
+        ts.isIdentifier(node.name) &&
+        node.type
       ) {
         const paramType = ctx.checker.getTypeAtLocation(node.name);
         if (ctx.checker.isArrayType(paramType)) {
-          const typeNode = node.type;
           // Read readonly off the resolved type: the checker already sees through aliases and Readonly<T[]>
           const arraySymbol = paramType.getSymbol();
           const isReadonly = !!arraySymbol && isLibDeclaration(arraySymbol) && arraySymbol.getName() === "ReadonlyArray";
-          if (typeNode && !isReadonly) {
+          if (!isReadonly) {
             const fn = node.parent;
             const body = isFunctionNode(fn) ? fn.body : undefined;
             if (body && ts.isBlock(body)) {
-              let mutated = false;
               const paramSymbol = ctx.checker.getSymbolAtLocation(node.name);
               if (!paramSymbol) return;
-              function scanMutations(n: ts.Node): void {
-                if (mutated) return;
+              const isParamRead = (expr: ts.Expression): boolean =>
+                ts.isIdentifier(expr) && valueSymbolOf(expr, ctx.checker) === paramSymbol;
+              // forEachChild stops at the first true
+              const isMutated = (n: ts.Node): boolean => {
                 // arr.push(), arr.sort(), etc. — mutating method call
-                if (
-                  ts.isPropertyAccessExpression(n) &&
-                  ts.isIdentifier(n.expression) &&
-                  valueSymbolOf(n.expression, ctx.checker) === paramSymbol &&
-                  mutatingArrayMethods.has(n.name.text)
-                ) {
-                  mutated = true;
-                  return;
-                }
+                if (ts.isPropertyAccessExpression(n) && mutatingArrayMethods.has(n.name.text) && isParamRead(n.expression)) return true;
                 // arr[i] = x, arr[i]++, [arr[i]] = xs, delete arr[i]: any element write
-                if (
-                  ts.isElementAccessExpression(n) &&
-                  ts.isIdentifier(n.expression) &&
-                  valueSymbolOf(n.expression, ctx.checker) === paramSymbol &&
-                  isWriteTarget(n)
-                ) {
-                  mutated = true;
-                  return;
-                }
-                ts.forEachChild(n, scanMutations);
-              }
-              scanMutations(body);
-              if (!mutated) {
+                if (ts.isElementAccessExpression(n) && isWriteTarget(n) && isParamRead(n.expression)) return true;
+                return ts.forEachChild(n, isMutated) ?? false;
+              };
+              if (!isMutated(body)) {
                 ctx.reportAt(
                   node.name,
                   `Mark '${node.name.text}' as readonly T[] -- never mutated in function body`,

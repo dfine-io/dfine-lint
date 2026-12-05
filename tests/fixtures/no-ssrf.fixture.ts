@@ -28,6 +28,12 @@ export async function proxyProperty(params: { url: string }) {
   return fetch(p.url); // EXPECT: no-ssrf
 }
 
+// POSITIVE: a parameter through a cast in a local variable
+export async function proxyCast(url: unknown) {
+  const target = (url as string);
+  return fetch(target); // EXPECT: no-ssrf
+}
+
 // NEGATIVE: a local function named fetch is not the global fetch
 export async function localFetch(url: string) {
   const fetch = async (u: string) => u;

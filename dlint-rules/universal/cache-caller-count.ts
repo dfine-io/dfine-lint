@@ -9,10 +9,7 @@ import { defineRule, isProjectSourceFile, resolveCallee } from "@dfine-io-gmbh/d
 const MIN_CALLERS = 2;
 // ===========================================================================
 
-const callerCountsCache = new WeakMap<
-  import("typescript").Program,
-  Map<string, number>
->();
+const callerCountsCache = new WeakMap<ts.Program, Map<string, number>>();
 
 // Key of a symbol's original declaration; callers pass alias-resolved symbols
 function symbolKey(sym: ts.Symbol, fallbackName: string): string {
@@ -43,6 +40,13 @@ function buildCallerCounts(
   return counts;
 }
 
+// Counted on the first cache() wrapper of a run, so a project without one never resolves every call
+function callerCountsOf(program: ts.Program, checker: ts.TypeChecker): Map<string, number> {
+  let counts = callerCountsCache.get(program);
+  if (!counts) callerCountsCache.set(program, (counts = buildCallerCounts(program, checker)));
+  return counts;
+}
+
 export default defineRule({
   meta: {
     category: "performance",
@@ -50,12 +54,6 @@ export default defineRule({
   },
   check(ctx) {
     const minCallers = ctx.ruleOption.number("minCallers", MIN_CALLERS);
-
-    let callerCounts = callerCountsCache.get(ctx.program);
-    if (!callerCounts) {
-      callerCounts = buildCallerCounts(ctx.program, ctx.checker);
-      callerCountsCache.set(ctx.program, callerCounts);
-    }
 
     ctx.walk((node) => {
       if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || !node.initializer || !ts.isCallExpression(node.initializer)) return;
@@ -65,7 +63,7 @@ export default defineRule({
         const sym = ctx.checker.getSymbolAtLocation(node.name);
         if (!sym) return;
         const key = symbolKey(sym, fnName);
-        const count = callerCounts.get(key) ?? 0;
+        const count = callerCountsOf(ctx.program, ctx.checker).get(key) ?? 0;
         if (count < minCallers) {
           ctx.reportAt(
             node.name,

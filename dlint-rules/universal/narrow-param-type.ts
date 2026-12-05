@@ -88,56 +88,25 @@ function isPassedThrough(
   checker: ts.TypeChecker,
   body: ts.Node
 ): boolean {
-  let passed = false;
-  function check(node: ts.Node): void {
-    if (passed) return;
-    // Array/call spread: ...param
-    if (
-      ts.isSpreadElement(node) &&
-      ts.isIdentifier(node.expression)
-    ) {
-      const sym = valueSymbolOf(node.expression, checker);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
-    // Object spread: {...param}
-    if (
-      ts.isSpreadAssignment(node) &&
-      ts.isIdentifier(node.expression)
-    ) {
-      const sym = valueSymbolOf(node.expression, checker);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
+  // The parameter itself, read by name
+  const isParam = (expr: ts.Expression | undefined): boolean =>
+    !!expr && ts.isIdentifier(expr) && valueSymbolOf(expr, checker) === paramSymbol;
+  // forEachChild stops at the first true
+  const check = (node: ts.Node): boolean => {
+    // Spread: [...param], fn(...param), {...param}
+    if ((ts.isSpreadElement(node) || ts.isSpreadAssignment(node)) && isParam(node.expression)) return true;
     // Return: return param (full object leaves function)
-    if (
-      ts.isReturnStatement(node) && node.expression &&
-      ts.isIdentifier(node.expression)
-    ) {
-      const sym = valueSymbolOf(node.expression, checker);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
+    if (ts.isReturnStatement(node) && isParam(node.expression)) return true;
     // Destructuring with rest: const { a, ...rest } = param (rest captures all remaining props)
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isObjectBindingPattern(node.name) &&
-      node.initializer && ts.isIdentifier(node.initializer) &&
-      node.name.elements.some((el) => ts.isBindingElement(el) && el.dotDotDotToken)
-    ) {
-      const sym = valueSymbolOf(node.initializer, checker);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
+      ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && isParam(node.initializer) &&
+      node.name.elements.some((el) => el.dotDotDotToken)
+    ) return true;
     // Call argument: fn(param)
-    if (ts.isCallExpression(node)) {
-      for (const arg of node.arguments) {
-        if (ts.isIdentifier(arg)) {
-          const sym = valueSymbolOf(arg, checker);
-          if (sym === paramSymbol) { passed = true; return; }
-        }
-      }
-    }
-    ts.forEachChild(node, check);
-  }
-  check(body);
-  return passed;
+    if (ts.isCallExpression(node) && node.arguments.some((arg) => isParam(arg))) return true;
+    return ts.forEachChild(node, check) ?? false;
+  };
+  return check(body);
 }
 
 export default defineRule({

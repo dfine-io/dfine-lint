@@ -7,6 +7,8 @@ const cases: Record<string, Record<string, Record<string, unknown>>> = {
   single: { performance: { syncIo: "openSync" } },
   scalar: { performance: { maxChainDepth: "6" } },
   element: { performance: { syncIo: ["openSync", 1] } },
+  // a Map has no own entries, so reading it as an object would leave effect-cleanup with nothing to check
+  map: { "effect-cleanup": { cleanupMap: new Map([["addEventListener", ["removeEventListener"]]]) } },
 };
 
 export default {

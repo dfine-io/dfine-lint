@@ -49,20 +49,19 @@ export default defineRule({
 
       // long-chain: method chain depth > 6 (exempt third-party builder chains), one finding per chain
       if (!offLongChain && ts.isCallExpression(node) && !isInnerChainCall(node)) {
-        let depth = 0;
+        const methods: ts.MemberName[] = [];
         let current: ts.Node = node;
-        let isThirdPartyChain = false;
         while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
-          depth++;
-          if (!isThirdPartyChain) {
-            const methodSym = ctx.checker.getSymbolAtLocation(current.expression.name);
-            if (methodSym && isNodeModulesDeclaration(methodSym)) {
-              isThirdPartyChain = true;
-            }
-          }
+          methods.push(current.expression.name);
           current = current.expression.expression;
         }
-        if (depth > maxChainDepth && !isThirdPartyChain) {
+        const depth = methods.length;
+        // Depth first, so the third-party symbol lookups run only on a chain past the cap
+        const isThirdPartyMethod = (name: ts.MemberName): boolean => {
+          const methodSym = ctx.checker.getSymbolAtLocation(name);
+          return !!methodSym && isNodeModulesDeclaration(methodSym);
+        };
+        if (depth > maxChainDepth && !methods.some(isThirdPartyMethod)) {
           ctx.reportAt(node, `Method chain depth ${depth} — break into variables`, { action: "break-chain", pattern: "const step1 = a.b(); const step2 = step1.c();" }, "long-chain");
         }
       }

@@ -36,8 +36,7 @@ function isRouteGroup(segment: string): boolean {
 // app/bar/[slug]/... -> "bar"
 // Everything under the same top-level segment is the same route — no intra-route checks
 function getTopLevelRoute(segments: readonly string[], appDir: string): string | null {
-  if (segments[0] !== appDir || segments.length < 2) return null;
-  return segments[1] ?? null;
+  return segments[0] === appDir ? (segments[1] ?? null) : null;
 }
 
 export default defineRule({
@@ -50,6 +49,7 @@ export default defineRule({
     const allowedTargets = ctx.ruleOption.strings("allowedTargets", ALLOWED_TARGETS);
     const allowedPairs = ctx.ruleOption.stringPairs("allowedPairs", ALLOWED_PAIRS);
     const sourceSegs = getSegments(ctx.projectRoot, ctx.sourceFile.fileName);
+    // `?? ""` keeps a string type for the hoisted checkImport below, which sees no narrowing
     const sourceRoute = getTopLevelRoute(sourceSegs, appDir) ?? "";
     if (!sourceRoute) return;
 

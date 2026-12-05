@@ -1,5 +1,5 @@
 // prop-drilling — components forwarding >=4 prop units (>=2 callbacks) to custom children unused.
-import React from "react";
+import React, { use } from "react";
 
 type Bundle = { x: number; y: number };
 type Handlers = { a: () => void; b: () => void };
@@ -250,6 +250,13 @@ declare function user(): string;
 export function NotAHookForwarder({ onA, onB, onC, onD }: { onA: () => void; onB: () => void; onC: () => void; onD: () => void }) {
   void [useful(), user()];
   return <Wrap p={onA} q={onB} r={onC} s={onD} t={0} />; // EXPECT: prop-drilling@250
+}
+
+// NEGATIVE: react's use() reads data like a hook, so this component generates data and stays under the shallow cap
+declare const pending: Promise<number>;
+export function UseReader({ onA, onB, onC, onD }: { onA: () => void; onB: () => void; onC: () => void; onD: () => void }) {
+  const value = use(pending);
+  return <Wrap p={onA} q={onB} r={onC} s={onD} t={value} />;
 }
 
 void React;

@@ -23,19 +23,15 @@ function isCustomElement(node: ts.Node): boolean {
   return ts.isIdentifier(tag) ? !isIntrinsicTag(tag.text) : true;
 }
 
-// React's hook-name rule on the resolved callee: useFoo() is a hook, userLabel() is not (as rules-of-hooks HOOK_NAME)
+// React's hook-name rule on the resolved callee: useFoo() is a hook, userLabel() is not, and react's use() reads
+// data like one (as rules-of-hooks isPackageHook); forEachChild stops at the first true
 function hasHookCalls(body: ts.Block, checker: ts.TypeChecker): boolean {
-  let found = false;
-  function visit(node: ts.Node): void {
-    if (found) return;
-    if (ts.isCallExpression(node) && /^use[A-Z0-9]/.test(resolveCallee(node, checker)?.name ?? "")) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(body);
-  return found;
+  const visit = (node: ts.Node): boolean => {
+    const callee = ts.isCallExpression(node) ? resolveCallee(node, checker) : undefined;
+    if (callee && (/^use[A-Z0-9]/.test(callee.name) || (callee.packageName === "react" && callee.name === "use"))) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return visit(body);
 }
 
 function resolveAccessPath(id: ts.Identifier): { path: string; rootNode: ts.Node } {

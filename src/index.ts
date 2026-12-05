@@ -58,6 +58,7 @@ export {
 } from "./helpers/ast.js";
 export { functionComplexity, isFunctionNode } from "./helpers/function-complexity.js";
 export { isNullishValue, isTypeReference } from "./helpers/type-predicates.js";
+export { tracesToParameter } from "./helpers/parameter-taint.js";
 export {
   dbRootMethod,
   isDbCall,
