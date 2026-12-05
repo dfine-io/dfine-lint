@@ -54,7 +54,9 @@ export {
   isWriteTarget,
   valueSymbolOf,
   isSameReference,
+  implicitAnyReturnName,
 } from "./helpers/ast.js";
+export { functionComplexity, isFunctionNode } from "./helpers/function-complexity.js";
 export {
   dbRootMethod,
   isDbCall,

@@ -3,7 +3,7 @@
 // Skips: external declarations, empty-string sentinel checks, narrowing-guard patterns
 // where the operand feeds a narrower literal-union setter or return inside the guarded branch.
 import ts from "typescript";
-import { defineRule, isLibDeclaration, isNodeModulesDeclaration, isSameReference, resolveSymbol } from "@dfine-io-gmbh/dlint";
+import { defineRule, isFunctionNode, isLibDeclaration, isNodeModulesDeclaration, isSameReference, resolveSymbol } from "@dfine-io-gmbh/dlint";
 
 function isPlainStringType(type: ts.Type): boolean {
   if (!(type.flags & ts.TypeFlags.String)) return false;
@@ -51,33 +51,14 @@ function findEnclosingIf(node: ts.Node): ts.IfStatement | null {
   let current: ts.Node | undefined = node.parent;
   while (current) {
     if (ts.isIfStatement(current)) return current;
-    if (
-      ts.isFunctionDeclaration(current) ||
-      ts.isArrowFunction(current) ||
-      ts.isFunctionExpression(current) ||
-      ts.isMethodDeclaration(current)
-    ) {
-      return null;
-    }
+    if (isFunctionNode(current)) return null;
     current = current.parent;
   }
   return null;
 }
 
 function findEnclosingFunction(node: ts.Node): ts.FunctionLikeDeclaration | null {
-  let current: ts.Node | undefined = node.parent;
-  while (current) {
-    if (
-      ts.isFunctionDeclaration(current) ||
-      ts.isArrowFunction(current) ||
-      ts.isFunctionExpression(current) ||
-      ts.isMethodDeclaration(current)
-    ) {
-      return current;
-    }
-    current = current.parent;
-  }
-  return null;
+  return ts.findAncestor(node.parent, isFunctionNode) ?? null;
 }
 
 function feedsNarrowerConsumer(body: ts.Node, operand: ts.Expression, checker: ts.TypeChecker): boolean {

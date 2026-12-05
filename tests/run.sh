@@ -280,7 +280,8 @@ fi
 # sdk-contract: a consumer probe rule reports where SDK helpers answer yes (isInConditionalBranch,
 # isLibDeclaration, isFromPackage), pinning contracts no bundled rule exercises. A second run checks
 # --extract on an exported arrow function: function-tags must not crash and must read its return type,
-# complexity-analysis must count the arrow's own parameter and no helper function, and function-consumption
+# complexity-analysis must count the arrow's own parameter, no helper function and the complexity rule's paths
+# (a ternary counts, ?? does not), and function-consumption
 # must list imported project functions (a default export by its own name) under their file and leave axios out.
 SDK_CFG="$DIR/sdk-contract-island.dlint.config.ts"
 if [ -f "$SDK_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "sdk-contract" ]; }; then
@@ -295,7 +296,7 @@ tag = next((t for t in ex["function-tags"]["items"] if t["functionName"] == "act
 cx = next((c for c in ex["complexity-analysis"]["items"] if c["functionName"] == "act"), None)
 if not tag or tag["returnType"] != "string":
     print("tags:%s" % tag); sys.exit()
-if not cx or cx["parameterCount"] != 1 or cx["helperFunctionCount"] != 0:
+if not cx or cx["parameterCount"] != 1 or cx["helperFunctionCount"] != 0 or cx["cyclomaticComplexity"] != 2:
     print("complexity:%s" % cx); sys.exit()
 fc = next((c for c in ex["function-consumption"]["items"] if c["name"] == "act"), None)
 targets = sorted((t["name"], t["file"].rsplit("/", 1)[-1]) for t in (fc or {}).get("callTargets", []))

@@ -2,7 +2,7 @@
 // collapsible if, useless constructor, redundant boolean return, prefer while,
 // prefer immediate return, prefer object literal.
 import ts from "typescript";
-import { defineRule, isSameReference } from "@dfine-io-gmbh/dlint";
+import { defineRule, isFunctionNode, isSameReference } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -34,9 +34,7 @@ export default defineRule({
               ts.isWhileStatement(node.parent) || ts.isDoStatement(node.parent))) {
           ctx.reportAt(last, "Remove continue at end of loop block", { action: "remove-redundant-continue", pattern: "Delete continue at loop body end", fix: ctx.deleteNode(last) });
         }
-        if (last && ts.isReturnStatement(last) && !last.expression && node.parent &&
-            (ts.isFunctionDeclaration(node.parent) || ts.isMethodDeclaration(node.parent) ||
-              ts.isArrowFunction(node.parent) || ts.isFunctionExpression(node.parent))) {
+        if (last && ts.isReturnStatement(last) && !last.expression && node.parent && isFunctionNode(node.parent)) {
           ctx.reportAt(last, "Delete empty return at function end", { action: "remove-redundant-return", pattern: "Remove empty return statement", fix: ctx.deleteNode(last) });
         }
       }

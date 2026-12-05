@@ -1,9 +1,7 @@
-// Prevents `any` type from spreading through assignments, returns, and property access.
-// Flags variable assignment from any-typed expression, untyped returns, and any-typed calls.
-// Exempts catch variables, dynamic imports, and calls on lib or third-party receivers (JSON.parse, Reflect.get).
-// Unchecked any propagation silently disables type safety across the entire call chain.
+// Flags any spreading via assignments, untyped returns (arrow bodies too), member access and calls; catch
+// variables, import() and lib receivers are exempt, and a named function is typescript:implicit-any-return's.
 import ts from "typescript";
-import { defineRule, isNodeModulesDeclaration, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, implicitAnyReturnName, isNodeModulesDeclaration, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -30,6 +28,13 @@ export default defineRule({
       return !!sym && isNodeModulesDeclaration(sym);
     }
 
+    // The expression a node returns: a return statement's, or the expression body of an arrow
+    function returnedExpression(node: ts.Node): ts.Expression | undefined {
+      if (ts.isReturnStatement(node)) return node.expression;
+      if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) return node.body;
+      return undefined;
+    }
+
     function report(action: string, message: string, node: ts.Node): void {
       ctx.reportAt(node, message, {
         action,
@@ -53,17 +58,12 @@ export default defineRule({
         );
       }
 
-      if (
-        ts.isReturnStatement(node) &&
-        node.expression &&
-        isAnyType(node.expression) &&
-        !isCatchVariable(node.expression)
-      ) {
-        // Skip: enclosing function has explicit return type annotation (any safely contained)
-        const enclosingFunction = ts.findAncestor(node.parent, (n): n is ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression | ts.MethodDeclaration =>
-          ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isMethodDeclaration(n));
-        if (!enclosingFunction?.type) {
-          report("any-return", "Add return type annotation -- returning any propagates unsafety", node.expression);
+      const returned = returnedExpression(node);
+      if (returned && isAnyType(returned) && !isCatchVariable(returned)) {
+        // Skip: an explicit return type contains the any, and typescript:implicit-any-return reports a named function
+        const fn = ts.isArrowFunction(node) ? node : ts.findAncestor(node.parent, ts.isFunctionLike);
+        if (!fn?.type && !(fn && implicitAnyReturnName(fn, ctx.checker))) {
+          report("any-return", "Add return type annotation -- returning any propagates unsafety", returned);
         }
       }
 

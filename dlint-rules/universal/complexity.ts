@@ -2,7 +2,7 @@
 // statement count, line count, parameter count, and callback depth.
 // High complexity correlates with bugs and makes code harder to test and review.
 import ts from "typescript";
-import { defineRule } from "@dfine-io-gmbh/dlint";
+import { defineRule, functionComplexity, isFunctionNode } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -14,65 +14,6 @@ const MAX_LINES = 150;
 const MAX_PARAMS = 4;
 const MAX_CALLBACKS = 3;
 // ===========================================================================
-
-function isFunctionNode(
-  node: ts.Node,
-): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration {
-  return (
-    ts.isFunctionDeclaration(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isArrowFunction(node) ||
-    ts.isMethodDeclaration(node)
-  );
-}
-
-function isControlFlow(node: ts.Node): boolean {
-  return (
-    ts.isIfStatement(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isWhileStatement(node) ||
-    ts.isDoStatement(node) ||
-    ts.isSwitchStatement(node) ||
-    ts.isTryStatement(node)
-  );
-}
-
-function isBranch(node: ts.Node): boolean {
-  return (
-    ts.isIfStatement(node) ||
-    ts.isConditionalExpression(node) ||
-    ts.isSwitchStatement(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isWhileStatement(node) ||
-    ts.isDoStatement(node) ||
-    ts.isCatchClause(node)
-  );
-}
-
-// Depth + cyclomatic share one own-body traversal (both stop at nested function boundaries).
-function measureDepthAndComplexity(root: ts.Node): { depth: number; complexity: number } {
-  let maxDepth = 0;
-  let complexity = 1;
-  function walk(n: ts.Node, depth: number): void {
-    if (isFunctionNode(n) && n !== root) return;
-    if (isBranch(n)) complexity++;
-    if (
-      ts.isBinaryExpression(n) &&
-      (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-        n.operatorToken.kind === ts.SyntaxKind.BarBarToken)
-    )
-      complexity++;
-    const nextDepth = isControlFlow(n) ? depth + 1 : depth;
-    if (nextDepth > maxDepth) maxDepth = nextDepth;
-    ts.forEachChild(n, (child) => walk(child, nextDepth));
-  }
-  ts.forEachChild(root, (child) => walk(child, 0));
-  return { depth: maxDepth, complexity };
-}
 
 function countLines(node: ts.Node, sf: ts.SourceFile): number {
   const startLine = sf.getLineAndCharacterOfPosition(node.getStart()).line;
@@ -120,7 +61,7 @@ export default defineRule({
       if (!node.body) return;
       const name = getFunctionName(node);
 
-      const { depth, complexity } = measureDepthAndComplexity(node);
+      const { depth, complexity } = functionComplexity(node);
       if (depth > maxDepth) {
         ctx.reportAt(node, `Reduce nesting in ${name} -- depth ${depth} exceeds max ${maxDepth}`, {
           action: "reduce-nesting",

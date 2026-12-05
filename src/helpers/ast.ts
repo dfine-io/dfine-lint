@@ -269,6 +269,13 @@ export function unwrapPromiseType(type: ts.Type, checker: ts.TypeChecker): ts.Ty
   return checker.getAwaitedType(type) ?? type;
 }
 
+/** The name of a named function or method without a return type annotation whose inferred return type is any */
+export function implicitAnyReturnName(node: ts.Node, checker: ts.TypeChecker): ts.PropertyName | undefined {
+  if (!(ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) || !node.name || node.type) return undefined;
+  const signature = checker.getSignatureFromDeclaration(node);
+  return signature && (checker.getReturnTypeOfSignature(signature).flags & ts.TypeFlags.Any) !== 0 ? node.name : undefined;
+}
+
 /** True when the type is thenable: it has a callable `then`, or a member of its union or intersection does */
 export function isThenable(type: ts.Type, checker: ts.TypeChecker): boolean {
   const thenProp = type.getProperty("then");

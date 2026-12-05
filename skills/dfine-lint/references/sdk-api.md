@@ -104,6 +104,7 @@ export default defineRule({
 | `isStringType(type)` | a string, string or template literal, `Uppercase<T>`-style mapping, or a union of these |
 | `isAssignableTo(checker, source, target)` | structural compatibility |
 | `unwrapPromiseType(type, checker)` | `T` from `Promise<T>` |
+| `implicitAnyReturnName(fn, checker)` | the name of a named function or method with no return type that infers `any`, else undefined |
 | `isBuiltinCollection(type, checker)` | a lib `Array`, `Map`, `Set`, `WeakMap`, `WeakSet` or `Promise`, readonly forms included |
 | `hasJsDocTag(symbol, ...tagNames)` | one of the JSDoc tags is present, e.g. `"deprecated"` |
 | `isThenable(type, checker)` | has a callable `then`, or a union or intersection member does |
@@ -115,6 +116,8 @@ export default defineRule({
 | --- | --- |
 | `isInsideLoop(node)` | runs per iteration - body, condition or update, not a once-run header such as the `for...of` iterable; stops at functions |
 | `isInConditionalBranch(node)` | inside an `if`/`else` or ternary branch, not the condition; stops at functions |
+| `functionComplexity(fn)` | nesting depth and cyclomatic complexity of a function's own body; nested functions count on their own, `&&` and `\|\|` add a path |
+| `isFunctionNode(node)` | a function declaration or expression, an arrow or a method: the units complexity is measured on |
 | `isInBooleanContext(node)` | in a boolean position |
 | `isWriteTarget(expression)` | assigned (destructuring and `for...in`/`of` heads too), incremented, decremented or deleted |
 | `valueSymbolOf(identifier, checker)` | the variable an identifier names; in a shorthand `{ a }` the variable, not the property; in `{ a = b }` the default `b` names itself |

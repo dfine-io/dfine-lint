@@ -60,3 +60,18 @@ export const okStr = "hi";
 export function okFn(): number {
   return 1;
 }
+// implicit-any-return: a named function and a method that infer any; async (Promise<any>) and a number pass
+export function parsedAny() { // EXPECT: typescript
+  return JSON.parse("1");
+}
+export class Parser {
+  read() { // EXPECT: typescript
+    return JSON.parse("1");
+  }
+}
+export async function parsedLater() {
+  return JSON.parse("1");
+}
+export function inferredNumber() {
+  return 1;
+}

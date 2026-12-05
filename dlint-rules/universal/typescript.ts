@@ -2,7 +2,7 @@
 // no non-null assertions (!), and proper use of discriminated unions.
 // Type safety at boundaries prevents error propagation through the codebase.
 import ts from "typescript";
-import { defineRule, isBuiltinCollection, isStringType } from "@dfine-io-gmbh/dlint";
+import { defineRule, implicitAnyReturnName, isBuiltinCollection, isFunctionNode, isStringType } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -77,18 +77,10 @@ export default defineRule({
         }
       }
 
-      // implicit-any-return: function without return type that returns any (TypeChecker)
-      if (
-        (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) &&
-        node.name && !node.type
-      ) {
-        const sig = ctx.checker.getSignatureFromDeclaration(node);
-        if (sig) {
-          const retType = ctx.checker.getReturnTypeOfSignature(sig);
-          if (retType.flags & ts.TypeFlags.Any) {
-            ctx.reportAt(node.name, `Add return type to '${ts.isIdentifier(node.name) ? node.name.text : "anonymous"}' -- implicitly returns any`, { action: "add-return-type", pattern: "Add return type annotation", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" });
-          }
-        }
+      // implicit-any-return: a named function or method without return type that returns any (TypeChecker)
+      const anyReturnName = implicitAnyReturnName(node, ctx.checker);
+      if (anyReturnName) {
+        ctx.reportAt(anyReturnName, `Add return type to '${ts.isIdentifier(anyReturnName) ? anyReturnName.text : "anonymous"}' -- implicitly returns any`, { action: "add-return-type", pattern: "Add return type annotation", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" });
       }
 
       // unsafe-index: obj[key] on type without index signature (TypeChecker)
@@ -127,9 +119,7 @@ export default defineRule({
           const findScope = (n: ts.Node): ts.Node | null => {
             let c = n.parent;
             while (c) {
-              if (ts.isFunctionDeclaration(c) || ts.isArrowFunction(c) ||
-                  ts.isFunctionExpression(c) || ts.isMethodDeclaration(c) ||
-                  ts.isSourceFile(c)) return c;
+              if (isFunctionNode(c) || ts.isSourceFile(c)) return c;
               c = c.parent;
             }
             return null;

@@ -348,10 +348,13 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `extendsLibType`            | Is the type a lib type such as `Error`, or derived from one? |
 | `classOrInterfaceOf`        | The class or interface a (generic) type instantiates         |
 | `isInConditionalBranch`     | Inside an `if`/`else` or ternary branch, not the condition?  |
+| `functionComplexity`        | Nesting depth and cyclomatic complexity of one function      |
+| `isFunctionNode`            | Function, arrow or method, the unit complexity is measured on? |
 | `isInBooleanContext`        | Is the node in a boolean position?                           |
 | `resolveSymbol`             | Cross-file symbol resolution via TypeChecker                 |
 | `isAssignableTo`            | Structural type compatibility check                          |
 | `unwrapPromiseType`         | Extract `T` from `Promise<T>`                                |
+| `implicitAnyReturnName`     | Name of a named function that implicitly returns `any`       |
 | `isBuiltinCollection`       | Is it a lib `Array`, `Map`, `Set`, `WeakMap`, `WeakSet` or `Promise`, readonly forms included? |
 | `hasJsDocTag`               | Check JSDoc annotations on declarations                      |
 | `isDbCall`                  | ORM/database call, optionally on a handle from one package   |

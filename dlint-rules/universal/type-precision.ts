@@ -3,7 +3,7 @@
 // redundant typeof, const to satisfies, in to discriminant, mutable to readonly,
 // inline union to named type alias, redundant null check. Precision at the source eliminates downstream guards.
 import ts from "typescript";
-import { defineRule, isLibDeclaration, isWriteTarget } from "@dfine-io-gmbh/dlint";
+import { defineRule, isFunctionNode, isLibDeclaration, isWriteTarget } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -283,9 +283,8 @@ export default defineRule({
           const isReadonly = !!arraySymbol && isLibDeclaration(arraySymbol) && arraySymbol.getName() === "ReadonlyArray";
           if (typeNode && !isReadonly) {
             const fn = node.parent;
-            const body = ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) ||
-              ts.isFunctionExpression(fn) || ts.isMethodDeclaration(fn)
-              ? (ts.isArrowFunction(fn) && !ts.isBlock(fn.body) ? null : (fn.body ?? null))
+            const body = isFunctionNode(fn)
+              ?(ts.isArrowFunction(fn) && !ts.isBlock(fn.body) ? null : (fn.body ?? null))
               : null;
             if (body && ts.isBlock(body)) {
               let mutated = false;

@@ -6,6 +6,7 @@
 import ts from "typescript";
 import {
   defineRule,
+  isFunctionNode,
   isLibDeclaration,
   isNodeModulesDeclaration,
   isBuiltinCollection,
@@ -151,12 +152,7 @@ export default defineRule({
     const partialPickMaxFields = (ctx.options.partialPickMaxFields as number) ?? PARTIAL_PICK_MAX_FIELDS;
     ctx.walk((node) => {
       if (
-        !(
-          ts.isFunctionDeclaration(node) ||
-          ts.isArrowFunction(node) ||
-          ts.isFunctionExpression(node) ||
-          ts.isMethodDeclaration(node)
-        ) ||
+        !isFunctionNode(node) ||
         !node.body
       )
         return;
