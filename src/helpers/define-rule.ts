@@ -7,25 +7,37 @@ import type {
   EnhancedRuleContext,
 } from "../types.js";
 
+// The engine lints file by file, so one slot holds the current file's pre-order node list for every rule
+let listedFile: ts.SourceFile | undefined;
+let listedNodes: readonly ts.Node[] = [];
+
+function nodesOf(sourceFile: ts.SourceFile): readonly ts.Node[] {
+  if (sourceFile === listedFile) return listedNodes;
+  const nodes: ts.Node[] = [];
+  const visit = (node: ts.Node): void => {
+    nodes.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  listedFile = sourceFile;
+  listedNodes = nodes;
+  return nodes;
+}
+
 export function defineRule(opts: DefineRuleOptions): RuleDefinition {
+  const kinds = opts.nodeTypes && opts.nodeTypes.length > 0 ? new Set(opts.nodeTypes) : null;
   const rule = {
     id: "",
     meta: opts.meta,
     severity: opts.meta.severity ?? "error",
     nodeTypes: opts.nodeTypes ?? [],
     check(ctx: RuleContext) {
-      const kinds =
-        opts.nodeTypes && opts.nodeTypes.length > 0
-          ? new Set(opts.nodeTypes)
-          : null;
       const enhanced = {
         ...ctx,
         walk(callback: (node: ts.Node) => void) {
-          function visit(node: ts.Node): void {
+          for (const node of nodesOf(ctx.sourceFile)) {
             if (!kinds || kinds.has(node.kind)) callback(node);
-            ts.forEachChild(node, visit);
           }
-          visit(ctx.sourceFile);
         },
         createFix(node: ts.Node, newText: string) {
           return { start: node.getStart(ctx.sourceFile), length: node.getWidth(ctx.sourceFile), newText };
