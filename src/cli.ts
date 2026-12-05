@@ -20,6 +20,11 @@ function die(err: unknown): never {
 process.on("uncaughtException", die);
 process.on("unhandledRejection", die);
 
+// process.exit drops what a pipe has not taken yet, so a branch that exits awaits its output first
+function writeStdout(text: string): Promise<void> {
+  return new Promise((done, fail) => process.stdout.write(text, (err) => (err ? fail(err) : done())));
+}
+
 // ============================================================================
 // dlint init — scaffold .dlint/rules + dlint.config.ts
 // ============================================================================
@@ -229,7 +234,7 @@ if (opts.listRules) {
   const list = rules
     .map((r) => ({ id: r.id, description: r.meta.description }))
     .sort((a, b) => (a.id < b.id ? -1 : 1));
-  process.stdout.write(JSON.stringify(list, null, 2) + "\n");
+  await writeStdout(JSON.stringify(list, null, 2) + "\n");
   process.exit(0);
 }
 
@@ -291,17 +296,15 @@ if (opts.format === "html") {
     join(reportDir, `${baseName}.json`),
     JSON.stringify(data, null, 2),
   );
-  process.stdout.write(
-    `dlint: report generated → .dlint/report/${baseName}.html\n`,
-  );
   writeTimings(lintResult);
+  await writeStdout(`dlint: report generated → .dlint/report/${baseName}.html\n`);
   process.exit(!opts.noError && lintResult.errorCount > 0 ? 1 : 0);
 }
 
 if (opts.extract) {
   const [extractors, { extract }] = await Promise.all([loadExtractors(opts.path, config), import("./core/extractor.js")]);
   const extractResult = extract(opts, extractors, config);
-  process.stdout.write(JSON.stringify(extractResult, null, 2) + "\n");
+  await writeStdout(JSON.stringify(extractResult, null, 2) + "\n");
   process.exit(0);
 }
 
@@ -359,6 +362,5 @@ if (
   );
 }
 
-if (!opts.noError && result.errorCount > 0) {
-  process.exit(1);
-}
+// An exit code instead of process.exit, so a pipe still receives the whole report
+if (!opts.noError && result.errorCount > 0) process.exitCode = 1;
