@@ -61,6 +61,11 @@ function isSafeSetStateArg(arg: ts.Expression): boolean {
     || arg.kind === ts.SyntaxKind.NullKeyword;
 }
 
+// A function passed straight to a call (.map, .then, a hook): a callback, not a component identity
+function isCallArgument(fn: ts.Node): boolean {
+  return ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn);
+}
+
 // JSX in parentheses or in a ternary branch (cond ? <A /> : <B />); a parenthesized number is none
 function isJsxResult(expr: ts.Expression): boolean {
   if (ts.isParenthesizedExpression(expr)) return isJsxResult(expr.expression);
@@ -133,10 +138,7 @@ export default defineRule({
 
     ctx.walk((node) => {
       // no-nested-component: component defined inside render
-      if (
-        (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node)) &&
-        node.parent
-      ) {
+      if (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node)) {
         // Check if this is a component (returns JSX) inside another component
         const isJsxReturn = node.body && ts.isBlock(node.body)
           ? node.body.statements.some((s) => ts.isReturnStatement(s) && !!s.expression && isJsxResult(s.expression))
@@ -146,19 +148,15 @@ export default defineRule({
           // Skip: function inside object literal property (TanStack column defs, config objects)
           if (ts.isPropertyAssignment(node.parent) || ts.isPropertyDeclaration(node.parent)) return;
           // Skip: current function is a direct call argument (.map, .filter, .then callbacks)
-          if (ts.isCallExpression(node.parent) && node.parent.arguments.some((a) => a === node)) return;
+          if (isCallArgument(node)) return;
           // Skip: IIFE — immediately invoked, not a persistent component identity
           if (ts.isParenthesizedExpression(node.parent) && ts.isCallExpression(node.parent.parent) && node.parent.parent.expression === node.parent) return;
           if (ctx.isSubCheckDisabled("nested-component")) return;
 
-          let parentFn: ts.Node | undefined = node.parent;
-          while (parentFn) {
-            const isFn = (ts.isFunctionDeclaration(parentFn) || ts.isArrowFunction(parentFn) || ts.isFunctionExpression(parentFn)) && parentFn !== node;
-            if (!isFn) { parentFn = parentFn.parent; continue; }
-            if (ts.isCallExpression(parentFn.parent) && parentFn.parent.arguments.some((a) => a === parentFn)) break;
-            if (isHookWrapper(parentFn.parent, ctx.checker)) break;
+          // The render it sits in: the nearest enclosing function, unless that is a callback or a hook wrapper
+          const parentFn = ts.findAncestor(node.parent, (n) => ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n));
+          if (parentFn && !isCallArgument(parentFn) && !isHookWrapper(parentFn.parent, ctx.checker)) {
             ctx.reportAt(node, "Component defined inside render — extract to module scope to avoid re-mount on every render", { action: "extract-component", pattern: "const Inner = () => <JSX/>; // at module scope", reference: "https://react.dev/reference/rules" }, "nested-component");
-            break;
           }
         }
       }
@@ -199,15 +197,9 @@ export default defineRule({
               if (!ts.isReturnStatement(stmt)) checkSetState(stmt);
             }
           }
-        }
 
-        // no-race-condition-setState
-        if (
-          callback &&
-          (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
-          (ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0
-        ) {
-          if (ts.isBlock(callback.body)) {
+          // no-race-condition-setState
+          if ((ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0 && ts.isBlock(callback.body)) {
             const hasCleanup = callback.body.statements.some((s) => ts.isReturnStatement(s));
             if (!hasCleanup && !hasAbortGuard(callback.body, ctx.checker)) {
               ctx.reportAt(callback, "Add cleanup function to async useEffect -- return abort controller", { action: "add-abort-controller", pattern: "const ctrl = new AbortController(); return () => ctrl.abort();" });

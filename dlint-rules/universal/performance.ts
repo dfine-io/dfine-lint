@@ -70,26 +70,20 @@ export default defineRule({
         // queue.push() on a project class is no array mutation
         const mutatedType = ctx.checker.getTypeAtLocation(node.expression.expression);
         if (!ctx.checker.isArrayType(mutatedType) && !ctx.checker.isTupleType(mutatedType)) return;
-        let current: ts.Node = node;
-        while (current.parent) {
-          if (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) {
-            const callParent = current.parent;
-            if (ts.isCallExpression(callParent) && ts.isPropertyAccessExpression(callParent.expression)) {
-              const cbMethod = callParent.expression.name.text;
-              // Skip .reduce() — .push() on accumulator is the standard pattern
-              if (cbMethod === "reduce") return;
-              if (cbMethod === "map" || cbMethod === "filter") {
-                const cbReceiverType = ctx.checker.getTypeAtLocation(callParent.expression.expression);
-                if (ctx.checker.isArrayType(cbReceiverType) || ctx.checker.isTupleType(cbReceiverType)) {
-                  ctx.reportAt(node, `Array .${method}() inside .${cbMethod}() — use immutable pattern`, { action: "use-immutable", pattern: "Use .reduce() or .flatMap() instead of .push() in callback" });
-                }
-              }
+        // The function the push runs in; an object method, accessor or nested declaration keeps it
+        const fn = ts.findAncestor(node.parent, ts.isFunctionLike);
+        if (!fn || (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn))) return;
+        const callParent = fn.parent;
+        if (ts.isCallExpression(callParent) && ts.isPropertyAccessExpression(callParent.expression)) {
+          const cbMethod = callParent.expression.name.text;
+          // Skip .reduce() — .push() on accumulator is the standard pattern
+          if (cbMethod === "reduce") return;
+          if (cbMethod === "map" || cbMethod === "filter") {
+            const cbReceiverType = ctx.checker.getTypeAtLocation(callParent.expression.expression);
+            if (ctx.checker.isArrayType(cbReceiverType) || ctx.checker.isTupleType(cbReceiverType)) {
+              ctx.reportAt(node, `Array .${method}() inside .${cbMethod}() — use immutable pattern`, { action: "use-immutable", pattern: "Use .reduce() or .flatMap() instead of .push() in callback" });
             }
-            return;
           }
-          // A push inside an object method, accessor or nested declaration belongs to that function
-          if (ts.isFunctionLike(current)) return;
-          current = current.parent;
         }
       }
 

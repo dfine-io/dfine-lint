@@ -34,6 +34,8 @@ export const rejectThis = new Promise(function (this: void, resolve, fail) {
 });
 
 export const unsafeChain = maybe?.v + 1; // EXPECT: safety
+declare const deep: { v: { n: number } } | null;
+export const unsafeDeepChain = deep?.v.n + 1; // EXPECT: safety
 
 // require-atomic-updates: an outer variable read before the await and written after it
 let shared = 0;

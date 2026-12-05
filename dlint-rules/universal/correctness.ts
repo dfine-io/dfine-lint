@@ -97,7 +97,7 @@ export default defineRule({
           const varDecl = node.catchClause.variableDeclaration;
           const stmt = catchBlock.statements[0];
           if (
-            stmt && ts.isThrowStatement(stmt) && stmt.expression && varDecl &&
+            stmt && ts.isThrowStatement(stmt) && varDecl &&
             ts.isIdentifier(varDecl.name) && ts.isIdentifier(stmt.expression)
           ) {
             if (isSameReference(varDecl.name, stmt.expression, ctx.checker)) {
@@ -108,13 +108,8 @@ export default defineRule({
       }
 
       // no-sparse-array
-      if (ts.isArrayLiteralExpression(node)) {
-        for (const el of node.elements) {
-          if (el.kind === ts.SyntaxKind.OmittedExpression) {
-            ctx.reportAt(node, "Replace sparse array holes with explicit undefined", { action: "fill-sparse-array", pattern: "[undefined, undefined] instead of [, ,]" });
-            break;
-          }
-        }
+      if (ts.isArrayLiteralExpression(node) && node.elements.some(ts.isOmittedExpression)) {
+        ctx.reportAt(node, "Replace sparse array holes with explicit undefined", { action: "fill-sparse-array", pattern: "[undefined, undefined] instead of [, ,]" });
       }
 
       // no-unsafe-finally + no-await-in-finally

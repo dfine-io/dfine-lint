@@ -204,7 +204,6 @@ export default defineRule({
       // --- Sub-check: record-key — Record<string,V>[brandedKey] ---
       if (
         ts.isElementAccessExpression(node) &&
-        node.argumentExpression &&
         !ctx.isSubCheckDisabled("record-key")
       ) {
         const keyType = ctx.checker.getTypeAtLocation(node.argumentExpression);

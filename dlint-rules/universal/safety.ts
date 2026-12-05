@@ -68,14 +68,9 @@ export default defineRule({
       if (ts.isBinaryExpression(node)) {
         const isArithmetic = node.operatorToken.kind >= ts.SyntaxKind.PlusToken &&
           node.operatorToken.kind <= ts.SyntaxKind.PercentToken;
-        const isUnsafeOptionalChain = (n: ts.Node): boolean => {
-          if (ts.isPropertyAccessExpression(n) && n.questionDotToken) return true;
-          if (ts.isCallExpression(n) && n.questionDotToken) return true;
-          if (ts.isElementAccessExpression(n) && n.questionDotToken) return true;
-          return false;
-        };
         const checkSide = (n: ts.Node): void => {
-          if (!isUnsafeOptionalChain(n)) return;
+          // Every link of a chain, a?.b.c included; a non-null link (a?.b!) fails the type test below
+          if (!ts.isOptionalChain(n)) return;
           if (isNullableType(ctx.checker.getTypeAtLocation(n))) {
             ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
               action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
@@ -112,7 +107,7 @@ export default defineRule({
       }
 
       // 7. no-unmodified-loop-condition — loop condition variable never changes
-      if ((ts.isWhileStatement(node) || ts.isDoStatement(node)) && node.expression) {
+      if (ts.isWhileStatement(node) || ts.isDoStatement(node)) {
         if (!ts.isIdentifier(node.expression)) return;
         const condSym = ctx.checker.getSymbolAtLocation(node.expression);
         if (!condSym) return;

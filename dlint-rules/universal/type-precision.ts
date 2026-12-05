@@ -329,7 +329,7 @@ export default defineRule({
       }
 
       // Sub-check 9: no-string-literal-union — inline 2+ string literals in a parameter or property type
-      if (ts.isUnionTypeNode(node) && node.types.length >= 2) {
+      if (ts.isUnionTypeNode(node)) {
         const literalMembers = node.types.filter(
           (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)
         );

@@ -49,6 +49,11 @@ export async function expand(deep: Deep<string>, wide: Wide<number>) {
   return [deep, wide];
 }
 
+// POSITIVE: an object param of any shape, required as well as optional
+export async function anyShape(input: object) { // EXPECT: input-validation
+  return Object.keys(input);
+}
+
 // NEGATIVE: primitive param (not user-constructible)
 export async function byId(id: string) {
   return id;
