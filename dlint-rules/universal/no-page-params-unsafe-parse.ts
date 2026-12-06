@@ -1,6 +1,6 @@
 // Blocks a throwing Zod parse of Next.js page params: invalid URL input must reach notFound(), not a 500.
-// Zod and lib calls resolve through resolveCallee; the params origin follows symbols transitively and
-// passes through a lib call or new that takes it, like Promise.all([params]) or Number(params.id).
+// Zod and lib calls resolve through resolveCallee; the params origin follows symbols, templates and `+`, and
+// passes through a lib call or new that takes it, like Promise.all([params]), Number(params.id) or params.id.trim().
 import ts from "typescript";
 import { defineRule, resolveCallee } from "@dfine-io-gmbh/dlint";
 
@@ -72,54 +72,54 @@ function unwrapExpression(node: ts.Node): ts.Node {
   return current;
 }
 
+// "part" inside a template or `+`, where the expression is only part of the value and a call ends the trace
+type TraceMode = "whole" | "part";
+// What each symbol the walk entered carries, per mode, each map made on first use; an entry is false while
+// the walk is inside it, so a self-referencing initializer ends there
+type Visits = Partial<Record<TraceMode, Map<ts.Symbol, boolean>>>;
+
 function expressionOriginatesFromParams(
   expr: ts.Expression,
   checker: ts.TypeChecker,
   paramSymbols: ReadonlySet<ts.Symbol>,
-  visited: Set<ts.Symbol>,
+  visits: Visits,
+  mode: TraceMode,
 ): boolean {
   const unwrapped = unwrapExpression(expr);
-  // A TS lib call or new passes a page param on: Promise.all([params, searchParams]), Number(params.id);
-  // the arguments are checked first, so the callee is resolved only when one carries a param
-  if (ts.isCallExpression(unwrapped) || ts.isNewExpression(unwrapped)) {
-    const carriesParam = (arg: ts.Expression): boolean =>
-      ts.isArrayLiteralExpression(arg)
-        ? arg.elements.some((element) => expressionOriginatesFromParams(element, checker, paramSymbols, visited))
-        : expressionOriginatesFromParams(arg, checker, paramSymbols, visited);
-    return (unwrapped.arguments ?? []).some(carriesParam) && !!resolveCallee(unwrapped, checker)?.lib;
+  const originates = (e: ts.Expression, m: TraceMode): boolean => expressionOriginatesFromParams(e, checker, paramSymbols, visits, m);
+  if (ts.isTemplateExpression(unwrapped)) return unwrapped.templateSpans.some((s) => originates(s.expression, "part"));
+  if (ts.isBinaryExpression(unwrapped) && unwrapped.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return originates(unwrapped.left, "part") || originates(unwrapped.right, "part");
+  }
+  // A TS lib call or new passes a page param on through an argument or a method's receiver: Promise.all([params]),
+  // Number(params.id), params.id.trim(); the input is checked first, so the callee is resolved only when one carries a param
+  if (mode === "whole" && (ts.isCallExpression(unwrapped) || ts.isNewExpression(unwrapped))) {
+    const receiver = ts.isCallExpression(unwrapped) && ts.isPropertyAccessExpression(unwrapped.expression) ? [unwrapped.expression.expression] : [];
+    const carriesParam = (input: ts.Expression): boolean =>
+      ts.isArrayLiteralExpression(input) ? input.elements.some((element) => originates(element, "whole")) : originates(input, "whole");
+    return [...receiver, ...(unwrapped.arguments ?? [])].some(carriesParam) && !!resolveCallee(unwrapped, checker)?.lib;
   }
   if (!ts.isIdentifier(unwrapped)) return false;
   const sym = checker.getSymbolAtLocation(unwrapped);
-  return sym ? symbolOriginatesFromParams(sym, checker, paramSymbols, visited) : false;
+  if (!sym) return false;
+  if (paramSymbols.has(sym)) return true;
+  const initializer = initializerOf(sym);
+  if (!initializer) return false;
+  const entered = (visits[mode] ??= new Map());
+  const known = entered.get(sym);
+  if (known !== undefined) return known;
+  entered.set(sym, false);
+  const carries = originates(initializer, mode);
+  entered.set(sym, carries);
+  return carries;
 }
 
-function symbolOriginatesFromParams(
-  sym: ts.Symbol,
-  checker: ts.TypeChecker,
-  paramSymbols: ReadonlySet<ts.Symbol>,
-  visited: Set<ts.Symbol>,
-): boolean {
-  if (paramSymbols.has(sym)) return true;
-  if (visited.has(sym)) return false;
-  visited.add(sym);
-
+// What a local's value comes from: const x = init, or the init a pattern like const { id } = init unpacks;
+// a callback parameter's pattern has none, so the climb stops there
+function initializerOf(sym: ts.Symbol): ts.Expression | undefined {
   const decl = sym.valueDeclaration;
-  if (!decl) return false;
-
-  // const x = <initializer>
-  if (ts.isVariableDeclaration(decl) && decl.initializer) {
-    return expressionOriginatesFromParams(decl.initializer, checker, paramSymbols, visited);
-  }
-
-  // const { id } = <init> or const [a, b] = <init>; a callback parameter's pattern stops the climb
-  if (ts.isBindingElement(decl)) {
-    const declaration = ts.walkUpBindingElementsAndPatterns(decl);
-    if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
-      return expressionOriginatesFromParams(declaration.initializer, checker, paramSymbols, visited);
-    }
-  }
-
-  return false;
+  const root = decl && ts.isBindingElement(decl) ? ts.walkUpBindingElementsAndPatterns(decl) : decl;
+  return root && ts.isVariableDeclaration(root) ? root.initializer : undefined;
 }
 
 export default defineRule({
@@ -142,7 +142,7 @@ export default defineRule({
       function visit(node: ts.Node): void {
         if (ts.isCallExpression(node)) {
           const arg = throwingParseInput(node, checker);
-          if (arg && expressionOriginatesFromParams(arg, checker, paramSymbols, new Set())) {
+          if (arg && expressionOriginatesFromParams(arg, checker, paramSymbols, {}, "whole")) {
             ctx.reportAt(
               node,
               "Use a safe-parse helper that returns notFound() instead of Schema.parse() on page params -- .parse() crashes the page on invalid URL input",

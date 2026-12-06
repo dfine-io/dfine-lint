@@ -1,20 +1,24 @@
 import ts from "typescript";
 import { resolveCallee } from "./detection.js";
+import { createNodeCache } from "./node-cache.js";
+
+const taintCache = createNodeCache<ts.TypeChecker, ts.Node, boolean>();
 
 /** True when an expression carries a function parameter's value: the parameter itself or a name destructured
  *  from it, a local variable it initializes, a property or element of either, a template or `+` that includes
  *  one, or any of these behind parentheses, `as`, `<T>`, `satisfies`, `!` or `await`. A TS lib call or `new`
- *  that converts the whole value, such as `String(x)` or `new URL(x)`, passes it on, through a local variable
- *  or another conversion too; inside a template or `+` any call ends the trace. */
+ *  that converts the whole value passes it on through an argument or a method's receiver, such as `String(x)`,
+ *  `new URL(x)` or `x.trim()`, through a local variable or another conversion too; inside a template or `+`
+ *  any call ends the trace. Answered once per node. */
 export function tracesToParameter(node: ts.Node, checker: ts.TypeChecker): boolean {
-  return carriesParameter(node, checker, { whole: new Map(), part: new Map() }, "whole");
+  return taintCache(checker, node, () => carriesParameter(node, checker, {}, "whole")) ?? false;
 }
 
 // "part" inside a template or `+`, where the expression is only part of the value
 type TraceMode = "whole" | "part";
-// What each variable the walk entered carries, per mode; an entry is false while the walk is inside it,
-// so a self-referencing initializer ends there
-type Visits = Readonly<Record<TraceMode, Map<ts.Declaration, boolean>>>;
+// What each variable the walk entered carries, per mode, each map made on first use; an entry is false while
+// the walk is inside it, so a self-referencing initializer ends there
+type Visits = Partial<Record<TraceMode, Map<ts.Declaration, boolean>>>;
 
 function carriesParameter(node: ts.Node, checker: ts.TypeChecker, visits: Visits, mode: TraceMode): boolean {
   if (ts.isIdentifier(node)) {
@@ -24,7 +28,7 @@ function carriesParameter(node: ts.Node, checker: ts.TypeChecker, visits: Visits
     const root = ts.isBindingElement(decl) ? ts.walkUpBindingElementsAndPatterns(decl) : decl;
     if (ts.isParameter(root)) return true;
     if (!ts.isVariableDeclaration(root) || !root.initializer) return false;
-    const entered = visits[mode];
+    const entered = (visits[mode] ??= new Map());
     const known = entered.get(root);
     if (known !== undefined) return known;
     entered.set(root, false);
@@ -43,10 +47,12 @@ function carriesParameter(node: ts.Node, checker: ts.TypeChecker, visits: Visits
   ) {
     return carriesParameter(node.expression, checker, visits, mode);
   }
-  // A lib conversion of the whole value keeps it input; the arguments are traced first, so the callee is
-  // resolved only for a call that takes a parameter
+  // A lib conversion of the whole value keeps it input, through an argument or a method's receiver; the input is
+  // traced first, so the callee is resolved only for a call that takes a parameter
   if (mode === "whole" && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
-    return (node.arguments ?? []).some((arg) => carriesParameter(arg, checker, visits, "whole")) && !!resolveCallee(node, checker)?.lib;
+    const receiver = ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) ? [node.expression.expression] : [];
+    return [...receiver, ...(node.arguments ?? [])].some((input) => carriesParameter(input, checker, visits, "whole")) &&
+      !!resolveCallee(node, checker)?.lib;
   }
   return false;
 }

@@ -65,6 +65,17 @@ export async function proxyConverted(url: string) {
   return fetch(new URL(url).href); // EXPECT: no-ssrf
 }
 
+// POSITIVE: a lib method on the whole value keeps it input
+export async function proxyTrimmed(url: string) {
+  return fetch(url.trim()); // EXPECT: no-ssrf
+}
+
+// NEGATIVE: a project function between the parameter and the sink ends the trace
+declare function allowlisted(url: string): string;
+export async function proxyAllowlisted(url: string) {
+  return fetch(allowlisted(url));
+}
+
 // NEGATIVE: a lib call inside the URL ends the trace, the host stays fixed
 export async function search(q: string) {
   return fetch("https://api.example.com/search?q=" + encodeURIComponent(q));
