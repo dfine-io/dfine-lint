@@ -42,6 +42,11 @@ export default defineRule({
   },
   check(ctx) {
     if (!hasDirective(ctx.sourceFile, "use server")) return;
+    // The cached reach lookup goes first, so a file a client reaches never resolves its exports
+    let index = indexCache.get(ctx.program);
+    if (!index) indexCache.set(ctx.program, (index = buildImportIndex(ctx.program)));
+    if (index.clientReach.has(ctx.sourceFile.fileName)) return;
+
     const modSym = ctx.checker.getSymbolAtLocation(ctx.sourceFile);
     if (!modSym) return;
     // An export that can be an action: a function, a variable (a wrapped action too) or `export default <expression>`,
@@ -50,10 +55,6 @@ export default defineRule({
       .getExportsOfModule(modSym)
       .some((e) => resolveSymbol(ctx.checker, e).declarations?.some((d) => ts.isFunctionDeclaration(d) || ts.isVariableDeclaration(d) || ts.isExportAssignment(d)));
     if (!hasActionExport) return;
-
-    let index = indexCache.get(ctx.program);
-    if (!index) indexCache.set(ctx.program, (index = buildImportIndex(ctx.program)));
-    if (index.clientReach.has(ctx.sourceFile.fileName)) return;
 
     // No client chain: a non-client/non-server importer is an RSC prop-passing violation; else dead directive.
     let rscImporter: string | null = null;
