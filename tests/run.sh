@@ -316,6 +316,17 @@ if targets != [("formatAmount", "format.ts"), ("probe", "actions.ts"), ("roundAm
 print("ok")
 ' 2>/dev/null)"
   verdict sdk-contract:extract ok "$ex_verdict"
+  # Regex tags: one at the limits (8 alternatives, 2 quantifiers) runs; one past them (3 quantifiers)
+  # or one that does not compile stops --extract with exit 2 and the tags error
+  tag_tmp="$(mktemp -d)"; tag_v=""
+  for tag in '^(a|b|c|d|e|f|g|h|i)\\w*\\w*$' '^\\w*\\w*\\w*$' '^['; do
+    printf 'export default { include: ["**/*.ts"], tsconfig: "%s", directive: "use server", tags: ["%s"] };\n' \
+      "$DIR/sdk-contract-island/tsconfig.json" "$tag" > "$tag_tmp/dlint.config.ts"
+    (cd "$ROOT" && node "$CLI" --config "$tag_tmp/dlint.config.ts" --path "$DIR" --extract --files sdk-contract-island/src/actions.ts) >/dev/null 2>"$tag_tmp/err"
+    tag_v="$tag_v rc=$?$(grep -qF 'tags: "' "$tag_tmp/err" && echo :tags)"
+  done
+  rm -rf "$tag_tmp"
+  verdict sdk-contract:regex-tags " rc=0 rc=2:tags rc=2:tags" "$tag_v"
 fi
 # list-rules: `dlint --list-rules` emits the loaded rule set as JSON (id + description) before any
 # file scan or Program build. Five real runs, one verdict: (1) tests/dlint.config.ts enables the

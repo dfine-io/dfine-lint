@@ -482,7 +482,8 @@ Scan modes (default: full project):
 Config & target:
   --config <file>               Load this config; rulesDir + tsconfig resolve from its directory,
                                 so one rule set lints app + workers + packages from any cwd
-  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present (default: cwd)
+  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present
+                                (default: the --config file's directory, else cwd)
   --rules <id...>               Only run these rule ids
 
 Output:
