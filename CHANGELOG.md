@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.1
+
+- Fixed false alarms in the input-tracing rules for callbacks of `map`, `Array.from` or `then` on local values
+- Fixed `input-validation` flagging a Server Action whose input is checked two or three helper calls deep
+- Changed `tracesToParameter`: a lib callback's parameter carries only what its call is handed
+- Changed the input-tracing rules: a DOM listener's event, as in `addEventListener`, no longer counts as input
+
 ## 1.6.0
 
 - Added `ctx.ruleOption`: a rule reads typed `ruleOptions` values and gets its default when a key is unset
