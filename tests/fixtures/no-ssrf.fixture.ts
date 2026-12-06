@@ -70,6 +70,14 @@ export async function proxyTrimmed(url: string) {
   return fetch(url.trim()); // EXPECT: no-ssrf
 }
 
+// POSITIVE: either branch of a ternary, ?? or || may be the parameter
+declare const fallbackUrl: string;
+export async function proxyFallback(url: string | undefined, flag: boolean) {
+  await fetch(flag ? (url ?? fallbackUrl) : fallbackUrl); // EXPECT: no-ssrf
+  await fetch(url ?? fallbackUrl); // EXPECT: no-ssrf
+  return fetch(url || fallbackUrl); // EXPECT: no-ssrf
+}
+
 // NEGATIVE: a project function between the parameter and the sink ends the trace
 declare function allowlisted(url: string): string;
 export async function proxyAllowlisted(url: string) {

@@ -128,7 +128,7 @@ export default defineRule({
 | `isInBooleanContext(node)` | in a boolean position |
 | `isWriteTarget(expression)` | assigned (destructuring and `for...in`/`of` heads too), incremented, decremented or deleted |
 | `valueSymbolOf(identifier, checker)` | the variable an identifier names; in a shorthand `{ a }` the variable, not the property; in `{ a = b }` the default `b` names itself |
-| `tracesToParameter(expression, checker)` | carries a function parameter's value through destructuring, local consts, templates, `+`, property and element reads, parentheses, `as`, `<T>`, `satisfies`, `!` and `await`; a TS lib call or `new` that converts the whole value passes it on through an argument or a method's receiver (`String(x)`, `new URL(x)`, `x.trim()`), through a local const or another conversion too, while any call inside a template or `+` ends the trace; answered once per node |
+| `tracesToParameter(expression, checker)` | carries a function parameter's value through exactly these forms: destructuring, local consts, property and element reads, templates, `+`, either branch of `?:`, `??` and `||`, parentheses, `as`, `<T>`, `satisfies`, `!`, `await`, and a TS lib call or `new` that converts the whole value through an argument or a method's receiver (`String(x)`, `new URL(x)`, `x.trim()`); any call inside a template or `+` ends the trace, through a local const too, and so do a project function and a reassigned variable; answered once per node |
 
 ### Detection
 

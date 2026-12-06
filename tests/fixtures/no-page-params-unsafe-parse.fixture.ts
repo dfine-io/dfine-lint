@@ -19,6 +19,9 @@ export default function Page({ params }: { params: { id: string } }) {
   const local = params.id;
   const ordered = IdSchema.parse(new URL(load(local), local)); // EXPECT: no-page-params-unsafe-parse
   const wrapped = IdSchema.parse(load(params.id)); // NEGATIVE: a project function wraps the param
-  void [pending, checked, converted, templated, joined, trimmed, ordered, wrapped];
+  const picked = IdSchema.parse(params.id ? params.id : "none"); // EXPECT: no-page-params-unsafe-parse
+  const defaulted = IdSchema.parse(params.id ?? "none"); // EXPECT: no-page-params-unsafe-parse
+  const either = IdSchema.parse(params.id || "none"); // EXPECT: no-page-params-unsafe-parse
+  void [pending, checked, converted, templated, joined, trimmed, ordered, wrapped, picked, defaulted, either];
   return id + fixed + viaFunction + viaLookalike;
 }

@@ -1,10 +1,11 @@
 // Blocks a throwing Zod parse of Next.js page params: invalid URL input must reach notFound(), not a 500.
-// Zod and lib calls resolve through resolveCallee; the params origin follows symbols, templates and `+`, and
-// passes through a lib call or new that takes it, like Promise.all([params]), Number(params.id) or params.id.trim().
+// Zod and lib calls resolve through resolveCallee; the params origin follows symbols, templates, `+`, `?:`, `??`
+// and `||`, and a lib call or new that takes it, like Promise.all([params]), Number(params.id) or params.id.trim().
 import ts from "typescript";
 import { defineRule, resolveCallee } from "@dfine-io-gmbh/dlint";
 
 const THROWING_PARSE_NAMES = new Set(["parse", "parseAsync"]);
+const FALLBACK_OPERATORS = new Set<ts.SyntaxKind>([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken]);
 
 function isNextJsPageFunction(fn: ts.FunctionLikeDeclaration, checker: ts.TypeChecker): boolean {
   if (fn.parameters.length === 0) return false;
@@ -90,6 +91,11 @@ function expressionOriginatesFromParams(
   if (ts.isTemplateExpression(unwrapped)) return unwrapped.templateSpans.some((s) => originates(s.expression, "part"));
   if (ts.isBinaryExpression(unwrapped) && unwrapped.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     return originates(unwrapped.left, "part") || originates(unwrapped.right, "part");
+  }
+  // Either branch of a ternary, `??` or `||` may become the value
+  if (ts.isConditionalExpression(unwrapped)) return originates(unwrapped.whenTrue, mode) || originates(unwrapped.whenFalse, mode);
+  if (ts.isBinaryExpression(unwrapped) && FALLBACK_OPERATORS.has(unwrapped.operatorToken.kind)) {
+    return originates(unwrapped.left, mode) || originates(unwrapped.right, mode);
   }
   // A TS lib call or new passes a page param on through an argument or a method's receiver: Promise.all([params]),
   // Number(params.id), params.id.trim(); the input is checked first, so the callee is resolved only when one carries a param
