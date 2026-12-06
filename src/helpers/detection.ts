@@ -2,6 +2,7 @@
 // Zero ORM knowledge: a caller names the package. Identity comes from symbols and their declarations.
 import ts from "typescript";
 import { unwrapPromiseType, resolveSymbol, packageOfFile, packageNameOf, isLibDeclaration, classOrInterfaceOf } from "./ast.js";
+import { createNodeCache } from "./node-cache.js";
 
 // Package a declaration belongs to: its node_modules path, else the `declare module "pkg"` shim around it
 function declarationPackage(decl: ts.Node): string | undefined {
@@ -23,6 +24,29 @@ export function isTypeFromPackage(type: ts.Type, checker: ts.TypeChecker, packag
   if (declaredInPackage(type.aliasSymbol, packageName) || declaredInPackage(type.getSymbol(), packageName)) return true;
   const declared = classOrInterfaceOf(type);
   return !!declared && checker.getBaseTypes(declared).some((base) => isTypeFromPackage(base, checker, packageName));
+}
+
+/** TypeChecker: the type, or a member of a union written in place, goes by one of `names` (its alias or its own name)
+ *  and comes from the npm package: react's ReactNode, ComponentType or JSX.Element */
+export function isPackageTypeNamed(type: ts.Type, checker: ts.TypeChecker, packageName: string, names: ReadonlySet<string>): boolean {
+  const parts = type.isUnion() && !type.aliasSymbol ? type.types : [type];
+  return parts.some((t) => {
+    const sym = t.aliasSymbol ?? t.getSymbol();
+    return !!sym && names.has(sym.name) && isTypeFromPackage(t, checker, packageName);
+  });
+}
+
+// React's element types: a function returning one renders; a helper returning { type, props, key } or a RefObject does not
+const REACT_ELEMENT_TYPES: ReadonlySet<string> = new Set(["Element", "ReactElement", "ReactNode", "ReactPortal"]);
+// Every hook call of a component asks about the same enclosing function
+const reactElementCache = createNodeCache<ts.TypeChecker, ts.SignatureDeclaration, boolean>();
+
+/** TypeChecker: the function's awaited return type is one of react's element types, so it renders like a component or a render method; answered once per function */
+export function returnsReactElement(fn: ts.SignatureDeclaration, checker: ts.TypeChecker): boolean {
+  return reactElementCache(checker, fn, () => {
+    const sig = checker.getSignatureFromDeclaration(fn);
+    return !!sig && isPackageTypeNamed(unwrapPromiseType(checker.getReturnTypeOfSignature(sig), checker), checker, "react", REACT_ELEMENT_TYPES);
+  });
 }
 
 /** TypeChecker: walk the call chain to the stored DB handle (db, this.db, ctx.db); return the method called on it; with packageName the handle's type must come from that package */
@@ -69,10 +93,9 @@ export function returnTypeHasProperties(
 
 // Name of the ambient `declare module "x"` block around a declaration; "node:fs" and "fs" name one builtin
 function ambientModuleName(decl: ts.Node): string | undefined {
-  for (let n = decl.parent; n; n = n.parent) {
-    if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) return n.name.text.replace(/^node:/, "");
-  }
-  return undefined;
+  const block = ts.findAncestor(decl.parent, (n): n is ts.ModuleDeclaration & { name: ts.StringLiteral } =>
+    ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name));
+  return block?.name.text.replace(/^node:/, "");
 }
 
 /** TypeChecker: verify identifier resolves into a specific npm package (path-exact, or its ambient module) */
@@ -86,7 +109,7 @@ export function isFromPackage(
 }
 
 /** The function a call, `new` or tagged template invokes, through aliases and member access */
-export interface ResolvedCallee {
+export type ResolvedCallee = {
   /** The alias-resolved symbol: `import { useState as s }` and `React.useState` both reach react's useState */
   readonly symbol: ts.Symbol;
   /** The declared name, never the local spelling; a default export reads its declaration's name */
@@ -99,7 +122,7 @@ export interface ResolvedCallee {
   readonly moduleName: string | undefined;
   /** A top-level global of the lib or a package (script .d.ts, `declare global`); members and project code are not */
   readonly global: boolean;
-}
+};
 
 // A top-level declaration of a script file (the TS lib, a global .d.ts) or of a `declare global` block
 function isGlobalDeclaration(decl: ts.Node): boolean {
@@ -151,21 +174,12 @@ function computeCallee(node: ts.CallExpression | ts.NewExpression | ts.TaggedTem
   };
 }
 
-const calleeCache = new WeakMap<ts.TypeChecker, WeakMap<ts.Node, ResolvedCallee | null>>();
+const calleeCache = createNodeCache<ts.TypeChecker, ts.Node, ResolvedCallee | undefined>();
 
 /** TypeChecker: resolve what a call invokes, once per node; a name or path string never decides it */
 export function resolveCallee(
   node: ts.CallExpression | ts.NewExpression | ts.TaggedTemplateExpression,
   checker: ts.TypeChecker
 ): ResolvedCallee | undefined {
-  let cache = calleeCache.get(checker);
-  if (!cache) {
-    cache = new WeakMap();
-    calleeCache.set(checker, cache);
-  }
-  const cached = cache.get(node);
-  if (cached !== undefined) return cached ?? undefined;
-  const callee = computeCallee(node, checker);
-  cache.set(node, callee ?? null);
-  return callee;
+  return calleeCache(checker, node, () => computeCallee(node, checker));
 }

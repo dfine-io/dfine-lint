@@ -2,11 +2,11 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import type { Diagnostic, TextChange } from "../types.js";
 
-export interface FixResult {
+export type FixResult = {
   readonly file: string;
   readonly applied: number;
   readonly skipped: number;
-}
+};
 
 export function applyFixes(
   diagnostics: readonly Diagnostic[],
@@ -37,7 +37,7 @@ export function applyFixes(
       continue;
     }
     // A fix lands whole or not at all: bottom-up by its first change, skipped when it reaches an accepted one
-    const firstStart = (fix: TextChange[]): number => Math.min(...fix.map((c) => c.start));
+    const firstStart = (fix: readonly TextChange[]): number => Math.min(...fix.map((c) => c.start));
     const sorted = [...fixes].sort((a, b) => firstStart(b) - firstStart(a));
     const accepted: TextChange[] = [];
     let applied = 0;

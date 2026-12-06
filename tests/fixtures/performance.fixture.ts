@@ -27,6 +27,12 @@ export function pushInMap() {
   arr.map((x) => out.push(x)); // EXPECT: performance
 }
 
+// NEGATIVE: a push inside an object method belongs to that method, not to the map callback
+export function pushInMethod() {
+  const out: number[] = [];
+  return arr.map((x) => ({ add() { out.push(x); } }));
+}
+
 // NEGATIVE: push() on a project queue is no array mutation
 declare const queue: { push(x: number): void };
 export const queued = arr.map((x) => queue.push(x));
@@ -42,7 +48,8 @@ interface Builder {
 }
 declare const b: Builder;
 export const longChain = b.step().step().step().step().step().step().step(); // EXPECT: performance
+// POSITIVE: one chain is one finding, however far past the limit it runs
+export const longerChain = b.step().step().step().step().step().step().step().step(); // EXPECT: performance
 
 // NEGATIVE: short chain
 export const okChain = b.step().step();
-void arr;

@@ -34,6 +34,11 @@ export const rejectThis = new Promise(function (this: void, resolve, fail) {
 });
 
 export const unsafeChain = maybe?.v + 1; // EXPECT: safety
+declare const deep: { v: { n: number } } | null;
+export const unsafeDeepChain = deep?.v.n + 1; // EXPECT: safety
+export const unsafeParenChain = (deep?.v.n) + 1; // EXPECT: safety
+// POSITIVE: two nullable chains in one sum are one finding
+export const unsafeBothChains = maybe?.v + deep?.v.n; // EXPECT: safety
 
 // require-atomic-updates: an outer variable read before the await and written after it
 let shared = 0;
@@ -71,7 +76,7 @@ export function loopNegate(running: boolean) {
   }
 }
 
-// NEGATIVES
+// NEGATIVES, and one positive at the end
 // Written through a shorthand pattern inside the loop
 export function loopShorthand(running: boolean, next: () => { running: boolean }) {
   while (running) {
@@ -104,3 +109,5 @@ export function nestedAwait(run: (task: () => Promise<number>) => number) {
 }
 export const okRadix = parseInt("10", 10);
 export const okMap = arr.map((x) => x + 1);
+// A return inside a nested object method is the method's own, not the callback's
+export const methodReturnOnly = arr.map((x) => { const o = { get() { return x; } }; o.get(); }); // EXPECT: safety

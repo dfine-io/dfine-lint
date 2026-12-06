@@ -30,7 +30,10 @@ export default {
   referencesDir: ".dlint/references",
   extractorsDir: ".dlint/extractors", // extractor definitions for --extract
   baseBranch: "origin/main", // what --branch diffs against (default)
-  tags: ["db.select", "^audit.*$"], // calls --extract tags; a plain string matches exactly, ^...$ is a regex
+  // calls --extract and the html report tag: a plain string matches a called function or method name exactly (select for db.select()),
+  // one starting with ^ or ending with $ is a regex; a regex with more than 2 quantifiers (* + ? {), more than
+  // 8 alternatives (|) or a repeated group stops the run with a config error, as does one that does not compile
+  tags: ["select", "^audit.*$"],
   directive: "use server", // only functions in files with this directive are tagged
   groups: [{ id: "opinionated", severity: "error" }],
   ruleOptions: {
@@ -79,7 +82,7 @@ Applies to every finding - the first setting that applies wins.
 
 - Expect a group to bundle rule ids and `ruleId:subCheckId` members under one severity.
 - Expect one built-in group, `opinionated`, shipped `off` - 25 style or architecture rules.
-- Expect it to hold 11 opinionated sub-checks as well.
+- Expect it to hold 10 opinionated sub-checks as well.
 - Expect their host rules: `performance`, `typescript`, `no-implicit-coercion`, `prefer-modern-api`.
 - Expect a zero-config run to gate universal bugs and framework-guarded checks only.
 - Turn the opinionated set on with one line - the first entry of the block below.
@@ -104,7 +107,10 @@ Applies to every changed threshold, list or allow-set of an existing rule.
 - Expect one exception in `safety`: its `ARRAY_CALLBACK_METHODS_REQUIRING_RETURN` key is shorter.
 - Spell that one key `arrayCallbackMethods`.
 - Never copy a universal rule into `rulesDir` to change a value - the copy freezes stale logic.
-- Make a new rule's value tunable by reading `ctx.options.x ?? DEFAULT` - see `authoring.md`.
+- Give a list option one value where one is enough - `syncIo: "openSync"` reads as `["openSync"]`.
+- Expect a value of the wrong shape to stop the run with exit 2, naming the rule and the key.
+- Expect a rule that is off or matches no file to leave its options unchecked.
+- Make a new rule's value tunable via `ctx.ruleOption.<shape>(key, DEFAULT)` - see `authoring.md`.
 - Target one sub-check with a `ruleId:subCheckId` member in a group or an override.
 - Pass that sub-check id to `reportAt` - only then the setting reaches its findings.
 
@@ -118,7 +124,7 @@ Applies to project rules shipped as a `rulesDir` plus the `dlint.config.ts` that
 - Expect no build step - the pack loads from source via jiti and ships as plain `.ts`.
 - Keep each rule self-contained, importing only `typescript`, the SDK and Node built-ins.
 - Import nothing from another rule - each one ships alone.
-- Put every tunable in a `CONFIG` block read via `ctx.options`, and document each option key.
+- Put every tunable in a `CONFIG` block read via `ctx.ruleOption`, and document each option key.
 - Know why: consumers then share the pack without editing rule source.
 
 ## CLI

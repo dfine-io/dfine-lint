@@ -1,18 +1,16 @@
-// Enforces TypeScript best practices: no `any` in public APIs, no `as` type assertions,
-// no non-null assertions (!), and proper use of discriminated unions.
-// Type safety at boundaries prevents error propagation through the codebase.
+// TypeScript practices: any in catches and annotations, string throws, double and non-null assertions, inferrable
+// annotations, empty interfaces, implicit any returns, unchecked index access and shadowed bindings.
 import ts from "typescript";
-import { defineRule, isBuiltinCollection, isStringType } from "@dfine-io-gmbh/dlint";
+import { defineRule, implicitAnyReturnName, isBuiltinCollection, isStringType } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
     category: "quality",
-    description: "TypeChecker-powered: null-check, implicit-any, unsafe-index, shadowed-binding",
-    subChecks: 11,
+    description: "TypeChecker-powered: implicit-any, unsafe-index, shadowed-binding",
+    subChecks: 10,
   },
   check(ctx) {
     const offInferrable = ctx.isSubCheckDisabled("no-inferrable-types");
-    const offNullCheck = ctx.isSubCheckDisabled("null-check");
     const offUnsafeIndex = ctx.isSubCheckDisabled("unsafe-index");
     const offNonNull = ctx.isSubCheckDisabled("no-non-null-assertion");
     const offNoAny = ctx.isSubCheckDisabled("no-explicit-any");
@@ -40,55 +38,20 @@ export default defineRule({
       // no-inferrable-types: annotation matches inferred type (TypeChecker-verified)
       if (!offInferrable && ts.isVariableDeclaration(node) && node.type && node.initializer) {
         const annotatedType = ctx.checker.getTypeFromTypeNode(node.type);
-        const inferredType = ctx.checker.getTypeAtLocation(node.initializer);
+        // The flags test is cheap, so the initializer's type is read only for a primitive annotation
         if (
-          annotatedType === inferredType &&
-          (annotatedType.flags & (ts.TypeFlags.String | ts.TypeFlags.Number | ts.TypeFlags.Boolean))
+          annotatedType.flags & (ts.TypeFlags.String | ts.TypeFlags.Number | ts.TypeFlags.Boolean) &&
+          annotatedType === ctx.checker.getTypeAtLocation(node.initializer)
         ) {
           const typeName = ctx.checker.typeToString(annotatedType);
           ctx.reportAt(node.type, `Type '${typeName}' is inferrable — remove annotation`, { action: "remove-inferrable-type", pattern: "Remove inferrable type annotation", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html", fix: { start: node.name.getEnd(), length: node.type.getEnd() - node.name.getEnd(), newText: "" } }, "no-inferrable-types");
         }
       }
 
-      // null-check: property access on nullable without guard (TypeChecker)
-      if (!offNullCheck && ts.isPropertyAccessExpression(node) && !ts.isOptionalChain(node)) {
-        let type = ctx.checker.getTypeAtLocation(node.expression);
-        if (type.flags & ts.TypeFlags.TypeParameter) {
-          const constraint = ctx.checker.getBaseConstraintOfType(type);
-          if (constraint) type = constraint;
-        }
-        if (
-          !(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) &&
-          type !== ctx.checker.getNonNullableType(type) &&
-          // Skip: inside if-guard or optional chain already handles this
-          !ts.isIfStatement(node.parent) &&
-          !ts.isConditionalExpression(node.parent)
-        ) {
-          // Skip: parent chain already uses optional chaining
-          let ancestor: ts.Node | undefined = node.parent;
-          let guarded = false;
-          while (ancestor && !guarded) {
-            if (ts.isOptionalChain(ancestor)) guarded = true;
-            ancestor = ancestor.parent;
-          }
-          if (!guarded) {
-            ctx.reportAt(node, `Add null check for '${node.expression.getText(ctx.sourceFile).slice(0, 20)}' -- property access on nullable type`, { action: "add-null-guard", pattern: "Use expr?.property or add null guard", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" }, "null-check");
-          }
-        }
-      }
-
-      // implicit-any-return: function without return type that returns any (TypeChecker)
-      if (
-        (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) &&
-        node.name && !node.type
-      ) {
-        const sig = ctx.checker.getSignatureFromDeclaration(node);
-        if (sig) {
-          const retType = ctx.checker.getReturnTypeOfSignature(sig);
-          if (retType.flags & ts.TypeFlags.Any) {
-            ctx.reportAt(node.name, `Add return type to '${ts.isIdentifier(node.name) ? node.name.text : "anonymous"}' -- implicitly returns any`, { action: "add-return-type", pattern: "Add return type annotation", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" });
-          }
-        }
+      // implicit-any-return: a named function or method without return type that returns any (TypeChecker)
+      const anyReturnName = implicitAnyReturnName(node, ctx.checker);
+      if (anyReturnName) {
+        ctx.reportAt(anyReturnName, `Add return type to '${ts.isIdentifier(anyReturnName) ? anyReturnName.text : "anonymous"}' -- implicitly returns any`, { action: "add-return-type", pattern: "Add return type annotation", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" });
       }
 
       // unsafe-index: obj[key] on type without index signature (TypeChecker)
@@ -119,23 +82,16 @@ export default defineRule({
       // shadowed-binding: variable shadows enclosing function scope (not siblings, not globals)
       if (
         ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) &&
-        !ts.isCatchClause(node.parent?.parent)
+        !ts.isCatchClause(node.parent)
       ) {
         const name = node.name.text;
         const declSym = ctx.checker.getSymbolAtLocation(node.name);
         if (declSym) {
-          const findScope = (n: ts.Node): ts.Node | null => {
-            let c = n.parent;
-            while (c) {
-              if (ts.isFunctionDeclaration(c) || ts.isArrowFunction(c) ||
-                  ts.isFunctionExpression(c) || ts.isMethodDeclaration(c) ||
-                  ts.isSourceFile(c)) return c;
-              c = c.parent;
-            }
-            return null;
-          };
+          // Every function form opens a scope, getters and constructors too
+          const findScope = (n: ts.Node): ts.Node | undefined =>
+            ts.findAncestor(n.parent, (c) => ts.isFunctionLike(c) || ts.isSourceFile(c));
           const innerScope = findScope(node);
-          const outerScope = innerScope ? findScope(innerScope) : null;
+          const outerScope = innerScope && findScope(innerScope);
           if (outerScope) {
             // resolveName looks the name up from the outer scope outward, without copying every scope table
             const shadowed = ctx.checker.resolveName(name, outerScope, ts.SymbolFlags.Variable, false);
@@ -162,7 +118,7 @@ export default defineRule({
       if (!offNoAny && node.kind === ts.SyntaxKind.AnyKeyword && !ctx.sourceFile.isDeclarationFile) {
         // Skip: catch variable type — handled by catch-unknown check above
         // AST: AnyKeyword → VariableDeclaration → CatchClause
-        if (ts.isVariableDeclaration(node.parent) && node.parent.parent && ts.isCatchClause(node.parent.parent)) return;
+        if (ts.isVariableDeclaration(node.parent) && ts.isCatchClause(node.parent.parent)) return;
         ctx.reportAt(node, "Explicit 'any' — use 'unknown' or specific type", { action: "replace-any", pattern: "Use unknown or a specific type instead of any", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" }, "no-explicit-any");
       }
     });

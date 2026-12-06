@@ -1,6 +1,8 @@
 import ts from "typescript";
 import { basename, dirname } from "node:path";
 import { TS_LIB_DIR } from "../core/constants.js";
+import { createNodeCache } from "./node-cache.js";
+import { isTypeReference } from "./type-predicates.js";
 
 // === Semantic Utility Functions (Compiler API) ===
 
@@ -114,11 +116,15 @@ export function isWriteTarget(node: ts.Expression): boolean {
   return (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) && parent.initializer === target;
 }
 
+const valueSymbolCache = createNodeCache<ts.TypeChecker, ts.Identifier, ts.Symbol | undefined>();
+
 /** The variable an identifier names; in a shorthand property `{ a }` that is the variable a, not the property */
 export function valueSymbolOf(node: ts.Identifier, checker: ts.TypeChecker): ts.Symbol | undefined {
-  return ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
-    ? checker.getShorthandAssignmentValueSymbol(node.parent)
-    : checker.getSymbolAtLocation(node);
+  // TypeScript resolves an identifier by a scope walk it never caches, and many rules ask for the same one
+  return valueSymbolCache(checker, node, () =>
+    ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+      ? checker.getShorthandAssignmentValueSymbol(node.parent)
+      : checker.getSymbolAtLocation(node));
 }
 
 /** True when two expressions name the same thing: identifiers, property chains, element access with the same key, `this` */
@@ -208,8 +214,7 @@ function inheritedToStrings(checker: ts.TypeChecker): ReadonlySet<ts.Symbol> {
 
 /** The class or interface a type instantiates: a generic instance (a TypeReference) reads its target */
 export function classOrInterfaceOf(type: ts.Type): ts.InterfaceType | undefined {
-  const isReference = (type.flags & ts.TypeFlags.Object) !== 0 && ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0;
-  const declared = isReference ? (type as ts.TypeReference).target : type;
+  const declared = isTypeReference(type) ? type.target : type;
   return declared.isClassOrInterface() ? declared : undefined;
 }
 
@@ -262,6 +267,13 @@ export function isAssignableTo(checker: ts.TypeChecker, source: ts.Type, target:
 /** Unwrap Promise<T> to T via native getAwaitedType (handles nested Promises, PromiseLike, thenables) */
 export function unwrapPromiseType(type: ts.Type, checker: ts.TypeChecker): ts.Type {
   return checker.getAwaitedType(type) ?? type;
+}
+
+/** The name of a named function or method without a return type annotation whose inferred return type is any */
+export function implicitAnyReturnName(node: ts.Node, checker: ts.TypeChecker): ts.PropertyName | undefined {
+  if (!(ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) || !node.name || node.type) return undefined;
+  const signature = checker.getSignatureFromDeclaration(node);
+  return signature && (checker.getReturnTypeOfSignature(signature).flags & ts.TypeFlags.Any) !== 0 ? node.name : undefined;
 }
 
 /** True when the type is thenable: it has a callable `then`, or a member of its union or intersection does */

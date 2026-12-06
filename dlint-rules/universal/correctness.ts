@@ -1,17 +1,7 @@
-// Detects common correctness issues: assignments in conditions, constant conditions,
-// comparison to self, unreachable code after return/throw/break.
-// These patterns are almost always bugs, not intentional logic.
+// Almost always bugs: self-assignment and self-comparison, useless catch, sparse arrays, unsafe finally, await in
+// finally, one-iteration loops, setter returns, closures over loop variables, param reassignment, unreachable code.
 import ts from "typescript";
 import { defineRule, isInsideLoop, isSameReference, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
-
-function isDescendantOf(child: ts.Node, ancestor: ts.Node): boolean {
-  let current = child.parent;
-  while (current) {
-    if (current === ancestor) return true;
-    current = current.parent;
-  }
-  return false;
-}
 
 // A literal written in the source (1, -1, 1n, "a"); a name or call whose type is a literal is no literal value
 function isLiteralValue(node: ts.Node): boolean {
@@ -49,14 +39,11 @@ function nodesReferSameSymbol(
   const typeA = checker.getTypeAtLocation(a);
   const typeB = checker.getTypeAtLocation(b);
   if (typeA.isLiteral() && typeB.isLiteral()) {
-    // BigInt literals: PseudoBigInt has negative + base10Value components
-    if (typeA.flags & ts.TypeFlags.BigIntLiteral) {
-      const valA = (typeA as ts.BigIntLiteralType).value;
-      const valB = (typeB as ts.BigIntLiteralType).value;
-      return valA.negative === valB.negative && valA.base10Value === valB.base10Value;
-    }
-    // string/number: direct value compare
-    return typeA.value === typeB.value;
+    const valA = typeA.value;
+    const valB = typeB.value;
+    // BigInt literals carry a PseudoBigInt object: a sign and base-10 digits; string and number compare directly
+    if (typeof valA === "object" && typeof valB === "object") return valA.negative === valB.negative && valA.base10Value === valB.base10Value;
+    return valA === valB;
   }
   return false;
 }
@@ -96,11 +83,9 @@ export default defineRule({
         ts.isBlock(node.statement)
       ) {
         const block = node.statement;
-        if (block.statements.length > 0) {
-          const first = block.statements[0];
-          if (first && (ts.isReturnStatement(first) || ts.isThrowStatement(first) || ts.isBreakStatement(first))) {
-            ctx.reportAt(node, "Remove single-iteration loop -- first statement terminates", { action: "remove-single-iteration-loop", pattern: "if (condition) { return ... } instead of loop" });
-          }
+        const first = block.statements[0];
+        if (first && (ts.isReturnStatement(first) || ts.isThrowStatement(first) || ts.isBreakStatement(first))) {
+          ctx.reportAt(node, "Remove single-iteration loop -- first statement terminates", { action: "remove-single-iteration-loop", pattern: "if (condition) { return ... } instead of loop" });
         }
       }
 
@@ -111,7 +96,7 @@ export default defineRule({
           const varDecl = node.catchClause.variableDeclaration;
           const stmt = catchBlock.statements[0];
           if (
-            stmt && ts.isThrowStatement(stmt) && stmt.expression && varDecl &&
+            stmt && ts.isThrowStatement(stmt) && varDecl &&
             ts.isIdentifier(varDecl.name) && ts.isIdentifier(stmt.expression)
           ) {
             if (isSameReference(varDecl.name, stmt.expression, ctx.checker)) {
@@ -122,13 +107,8 @@ export default defineRule({
       }
 
       // no-sparse-array
-      if (ts.isArrayLiteralExpression(node)) {
-        for (const el of node.elements) {
-          if (el.kind === ts.SyntaxKind.OmittedExpression) {
-            ctx.reportAt(node, "Replace sparse array holes with explicit undefined", { action: "fill-sparse-array", pattern: "[undefined, undefined] instead of [, ,]" });
-            break;
-          }
-        }
+      if (ts.isArrayLiteralExpression(node) && node.elements.some(ts.isOmittedExpression)) {
+        ctx.reportAt(node, "Replace sparse array holes with explicit undefined", { action: "fill-sparse-array", pattern: "[undefined, undefined] instead of [, ,]" });
       }
 
       // no-unsafe-finally + no-await-in-finally
@@ -148,7 +128,8 @@ export default defineRule({
           const scan = (n: ts.Node): void => {
             if (throws) return;
             if (ts.isThrowStatement(n)) { throws = true; return; }
-            if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) return;
+            // A nested function form throws later, object methods and accessors too
+            if (ts.isFunctionLike(n)) return;
             ts.forEachChild(n, scan);
           };
           scan(clause.block);
@@ -159,8 +140,7 @@ export default defineRule({
             if (ts.isAwaitExpression(n)) {
               ctx.reportAt(n, "Move await out of finally block -- can mask thrown errors", { action: "move-await", pattern: "Move await outside finally block" });
             }
-            if (!ts.isArrowFunction(n) && !ts.isFunctionExpression(n) && !ts.isFunctionDeclaration(n))
-              ts.forEachChild(n, findAwait);
+            if (!ts.isFunctionLike(n)) ts.forEachChild(n, findAwait);
           }
           findAwait(node.finallyBlock);
         }
@@ -169,7 +149,8 @@ export default defineRule({
       // no-setter-return
       if (ts.isSetAccessor(node) && node.body) {
         function findReturn(n: ts.Node): void {
-          if (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) return;
+          // A return of a nested function form is its own, never the setter's
+          if (ts.isFunctionLike(n)) return;
           if (ts.isReturnStatement(n) && n.expression) {
             ctx.reportAt(n, "Setter return value is ignored — remove return value", { action: "fix-setter", pattern: "Remove return value from setter" });
           }
@@ -189,13 +170,14 @@ export default defineRule({
         isInsideLoop(node)
       ) {
         let capturesMutable = false;
-        const fnBody = node.body;
         function scanCapture(n: ts.Node): void {
           if (capturesMutable) return;
-          if (ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n.parent)) {
+          // A property name is no capture, its receiver (i in i.toFixed()) is
+          if (ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) {
             const sym = valueSymbolOf(n, ctx.checker);
-            if (sym?.valueDeclaration && !isDescendantOf(sym.valueDeclaration, node)) {
-              const declParent = sym.valueDeclaration.parent;
+            const decl = sym?.valueDeclaration;
+            if (decl && !ts.findAncestor(decl.parent, (a) => a === node)) {
+              const declParent = decl.parent;
               if (ts.isVariableDeclarationList(declParent) && (declParent.flags & ts.NodeFlags.Let)) {
                 capturesMutable = true;
                 return;
@@ -204,7 +186,7 @@ export default defineRule({
           }
           ts.forEachChild(n, scanCapture);
         }
-        if (fnBody) scanCapture(fnBody);
+        scanCapture(node.body);
         if (capturesMutable) {
           ctx.reportAt(node, "Hoist function out of loop -- captures mutable outer variable", { action: "hoist-function", pattern: "const fn = (item) => ...; for (...) fn(item)" });
         }

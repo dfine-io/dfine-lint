@@ -10,6 +10,15 @@ export async function Bad() { // EXPECT: no-async-client-component
 // POSITIVE: async arrow component
 export const BadArrow = async () => <div />; // EXPECT: no-async-client-component
 
+// POSITIVE: an async component exported through an export list
+async function Listed() { // EXPECT: no-async-client-component
+  return <div />;
+}
+export { Listed };
+
+// POSITIVE: a nameless async default export
+export default async () => <div />; // EXPECT: no-async-client-component
+
 // NEGATIVE: sync component
 export function Good() {
   return <div />;

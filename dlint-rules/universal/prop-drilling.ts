@@ -2,7 +2,7 @@
 // without consuming them. A unit = a prop, a member path (handlers.a), or one {...spread}; identity
 // and callback-ness come from the type checker, so bundling/shadowing/data-rendering don't false-fire.
 import ts from "typescript";
-import { defineRule, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, resolveCallee, returnsReactElement, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -23,19 +23,16 @@ function isCustomElement(node: ts.Node): boolean {
   return ts.isIdentifier(tag) ? !isIntrinsicTag(tag.text) : true;
 }
 
-// React's hook-name rule on the resolved callee: useFoo() is a hook, userLabel() is not (as rules-of-hooks HOOK_NAME)
+// The body produces data through a hook-named callee, project or package: useFoo() does, userLabel() does not, and
+// react's use() reads data like one; unlike rules-of-hooks, a project useFoo() counts without a package hook inside
+// forEachChild stops at the first true
 function hasHookCalls(body: ts.Block, checker: ts.TypeChecker): boolean {
-  let found = false;
-  function visit(node: ts.Node): void {
-    if (found) return;
-    if (ts.isCallExpression(node) && /^use[A-Z0-9]/.test(resolveCallee(node, checker)?.name ?? "")) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(body);
-  return found;
+  const visit = (node: ts.Node): boolean => {
+    const callee = ts.isCallExpression(node) ? resolveCallee(node, checker) : undefined;
+    if (callee && (/^use[A-Z0-9]/.test(callee.name) || (callee.packageName === "react" && callee.name === "use"))) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return visit(body);
 }
 
 function resolveAccessPath(id: ts.Identifier): { path: string; rootNode: ts.Node } {
@@ -94,30 +91,26 @@ export default defineRule({
     description: "Component forwards props without consuming — use stores or hooks",
   },
   check(ctx) {
+    const minForwarded = ctx.ruleOption.number("minForwarded", MIN_FORWARDED);
+    const minCallbacks = ctx.ruleOption.number("minCallbacks", MIN_CALLBACKS);
+    const maxShallowProps = ctx.ruleOption.number("maxShallowProps", MAX_SHALLOW_PROPS);
     if (ctx.sourceFile.languageVariant !== ts.LanguageVariant.JSX) return;
     const checker = ctx.checker;
-    const minForwarded = (ctx.options.minForwarded as number) ?? MIN_FORWARDED;
-    const minCallbacks = (ctx.options.minCallbacks as number) ?? MIN_CALLBACKS;
-    const maxShallowProps = (ctx.options.maxShallowProps as number) ?? MAX_SHALLOW_PROPS;
+
+    // First pass, no checker query: mark the functions whose body sets a prop on a custom element, since only they
+    // can forward one and pay for the return-type check; a marked function has its ancestors marked already
+    const scopes = new Set<ts.Node>();
+    ctx.walk((n) => {
+      if ((!ts.isJsxAttribute(n) && !ts.isJsxSpreadAttribute(n)) || !isCustomElement(n.parent.parent)) return;
+      for (let p: ts.Node = n.parent; !ts.isSourceFile(p) && !scopes.has(p); p = p.parent) if (ts.isFunctionLike(p)) scopes.add(p);
+    });
 
     ctx.walk((node) => {
       if (!ts.isFunctionDeclaration(node) && !ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
-      if (!node.body || !ts.isBlock(node.body)) return;
-
-      const hasJsxReturn = node.body.statements.some(
-        (s) =>
-          ts.isReturnStatement(s) &&
-          s.expression &&
-          (ts.isJsxElement(s.expression) ||
-            ts.isJsxSelfClosingElement(s.expression) ||
-            ts.isJsxFragment(s.expression) ||
-            ts.isParenthesizedExpression(s.expression) ||
-            ts.isConditionalExpression(s.expression))
-      );
-      if (!hasJsxReturn) return;
-
+      if (!node.body || !ts.isBlock(node.body) || !scopes.has(node)) return;
       const firstParam = node.parameters[0];
-      if (!firstParam) return;
+      // A component renders: its return type is a React element, however the return statement is written
+      if (!firstParam || !returnsReactElement(node, checker)) return;
 
       const rootSymbols = new Set<ts.Symbol>();
       const rootNames = new Set<string>();
@@ -189,13 +182,8 @@ export default defineRule({
       const generatesData = hasHookCalls(node.body, checker);
       if (generatesData && forwardedUnits.length <= maxShallowProps) return;
 
-      let componentName = "Component";
-      if (ts.isFunctionDeclaration(node) && node.name) {
-        componentName = node.name.text;
-      } else if (node.parent && ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) {
-        componentName = node.parent.name.text;
-      }
-
+      // The declared name, else the variable or property the function is assigned to
+      const componentName = ts.getNameOfDeclaration(node)?.getText(ctx.sourceFile) ?? "Component";
       const message = `Reduce prop drilling in ${componentName} -- ${forwardedUnits.length} prop units forwarded without consumption: ${forwardedUnits.join(", ")}`;
       ctx.reportAt(firstParam, message, {
         action: "eliminate-drilling",

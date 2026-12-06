@@ -14,11 +14,11 @@ import { defineRule, resolveImportedModule } from "@dfine-io-gmbh/dlint";
 
 const APP_DIR = "app";
 
-const ALLOWED_TARGETS: string[] = [
+const ALLOWED_TARGETS: readonly string[] = [
   "app/styles",
 ];
 
-const ALLOWED_PAIRS: [string, string][] = [];
+const ALLOWED_PAIRS: readonly (readonly [string, string])[] = [];
 
 // ===========================================================================
 
@@ -35,9 +35,8 @@ function isRouteGroup(segment: string): boolean {
 // app/foo/[id]/... -> "foo"
 // app/bar/[slug]/... -> "bar"
 // Everything under the same top-level segment is the same route — no intra-route checks
-function getTopLevelRoute(segments: string[], appDir: string): string | null {
-  if (segments[0] !== appDir || segments.length < 2) return null;
-  return segments[1] ?? null;
+function getTopLevelRoute(segments: readonly string[], appDir: string): string | null {
+  return segments[0] === appDir ? (segments[1] ?? null) : null;
 }
 
 export default defineRule({
@@ -46,25 +45,15 @@ export default defineRule({
     description: "Top-level route boundary isolation",
   },
   check(ctx) {
-    const appDir = (ctx.options.appDir as string) ?? APP_DIR;
-    const allowedTargets = (ctx.options.allowedTargets as string[]) ?? ALLOWED_TARGETS;
-    const allowedPairs = (ctx.options.allowedPairs as [string, string][]) ?? ALLOWED_PAIRS;
+    const appDir = ctx.ruleOption.string("appDir", APP_DIR);
+    const allowedTargets = ctx.ruleOption.strings("allowedTargets", ALLOWED_TARGETS);
+    const allowedPairs = ctx.ruleOption.stringPairs("allowedPairs", ALLOWED_PAIRS);
     const sourceSegs = getSegments(ctx.projectRoot, ctx.sourceFile.fileName);
-    const sourceRoute = getTopLevelRoute(sourceSegs, appDir) ?? "";
+    const sourceRoute = getTopLevelRoute(sourceSegs, appDir);
     if (!sourceRoute) return;
 
-    ctx.walk((node) => {
-      // A re-export crosses the boundary like an import; type-only forms count too, they couple the routes
-      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-        checkImport(node, node.moduleSpecifier);
-      }
-      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        const [specifier] = node.arguments;
-        if (specifier && ts.isStringLiteral(specifier)) checkImport(node, specifier);
-      }
-    });
-
-    function checkImport(node: ts.Node, specifier: ts.StringLiteral): void {
+    // A const arrow after the guard keeps sourceRoute narrowed to a string
+    const checkImport = (node: ts.Node, specifier: ts.StringLiteral): void => {
       const resolved = resolveImportedModule(ctx.program, specifier);
       if (!resolved) return;
       const impSegs = getSegments(ctx.projectRoot, resolved.resolvedFileName);
@@ -84,6 +73,17 @@ export default defineRule({
         action: "move-to-shared",
         pattern: "Move shared code to lib/, components/ui/, or app/styles/",
       });
-    }
+    };
+
+    ctx.walk((node) => {
+      // A re-export crosses the boundary like an import; type-only forms count too, they couple the routes
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+        checkImport(node, node.moduleSpecifier);
+      }
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [specifier] = node.arguments;
+        if (specifier && ts.isStringLiteral(specifier)) checkImport(node, specifier);
+      }
+    });
   },
 });

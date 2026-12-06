@@ -28,8 +28,8 @@ const STABLE_VALUE_HOOKS = new Set(["useRef", "useId"]);
 function isStableHookValue(
   decl: ts.Declaration,
   checker: ts.TypeChecker,
-  stableSetterHooks: Set<string>,
-  stableValueHooks: Set<string>,
+  stableSetterHooks: ReadonlySet<string>,
+  stableValueHooks: ReadonlySet<string>,
 ): boolean {
   // Array destructuring: const [state, setter] = useState(...)
   if (ts.isBindingElement(decl) && ts.isArrayBindingPattern(decl.parent)) {
@@ -88,31 +88,20 @@ function isSelfReference(valueDecl: ts.Node, callback: ts.Node): boolean {
 
 // The function the hook runs in: a component or hook, an expression-bodied one (x => useMemo(...)) included
 function getComponentBoundary(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
-  let current = node.parent;
-  while (current) {
-    if (
-      ts.isFunctionDeclaration(current) ||
-      ts.isArrowFunction(current) ||
-      ts.isFunctionExpression(current)
-    )
-      return current;
-    current = current.parent;
-  }
-  return undefined;
+  return ts.findAncestor(
+    node.parent,
+    (n): n is ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression =>
+      ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n),
+  );
 }
 
+// In component scope: the climb from decl meets outer before inner; inner first is callback-local, neither is module level
 function isDeclaredBetween(
   decl: ts.Node,
   outer: ts.Node,
   inner: ts.Node,
 ): boolean {
-  let parent: ts.Node | undefined = decl;
-  while (parent) {
-    if (parent === inner) return false; // Local to callback
-    if (parent === outer) return true; // In component scope
-    parent = parent.parent;
-  }
-  return false; // Module level or global
+  return ts.findAncestor(decl, (n) => (n === inner ? "quit" : n === outer)) !== undefined;
 }
 
 function isSkippableIdentifier(node: ts.Identifier): boolean {
@@ -145,51 +134,26 @@ function collectCallbackDeps(
   callback: ts.Node,
   componentFn: ts.FunctionLikeDeclaration,
   checker: ts.TypeChecker,
-  stableSetterHooks: Set<string>,
-  stableValueHooks: Set<string>,
+  stableSetterHooks: ReadonlySet<string>,
+  stableValueHooks: ReadonlySet<string>,
 ): Set<string> {
   const deps = new Set<string>();
 
   function visit(n: ts.Node): void {
+    // An identifier has no children: it is a dependency when declared in component scope, unless it is an
+    // identity-stable hook value or the callback's own name (const fn = useCallback(() => fn(), []))
     if (ts.isIdentifier(n)) {
-      if (isSkippableIdentifier(n)) {
-        ts.forEachChild(n, visit);
-        return;
-      }
-
-      const sym = valueSymbolOf(n, checker);
-      if (!sym) {
-        ts.forEachChild(n, visit);
-        return;
-      }
-      const resolved = resolveSymbol(checker, sym);
-
-      const valueDecl =
-        resolved.valueDeclaration ?? resolved.declarations?.[0];
-      if (!valueDecl) {
-        ts.forEachChild(n, visit);
-        return;
-      }
-
-      // Must be declared in component scope
-      if (!isDeclaredBetween(valueDecl, componentFn, callback)) {
-        ts.forEachChild(n, visit);
-        return;
-      }
-
-      // Skip identity-stable hook values
-      if (isStableHookValue(valueDecl, checker, stableSetterHooks, stableValueHooks)) {
-        ts.forEachChild(n, visit);
-        return;
-      }
-
-      // Skip self-reference (const fn = useCallback(() => fn(), []))
-      if (isSelfReference(valueDecl, callback)) {
-        ts.forEachChild(n, visit);
-        return;
-      }
-
-      deps.add(n.text);
+      const sym = isSkippableIdentifier(n) ? undefined : valueSymbolOf(n, checker);
+      const resolved = sym && resolveSymbol(checker, sym);
+      const valueDecl = resolved?.valueDeclaration ?? resolved?.declarations?.[0];
+      if (
+        valueDecl &&
+        isDeclaredBetween(valueDecl, componentFn, callback) &&
+        !isStableHookValue(valueDecl, checker, stableSetterHooks, stableValueHooks) &&
+        !isSelfReference(valueDecl, callback)
+      )
+        deps.add(n.text);
+      return;
     }
     ts.forEachChild(n, visit);
   }
@@ -222,9 +186,9 @@ export default defineRule({
       "useEffect/useCallback/useMemo dependency arrays must include all reactive values",
   },
   check(ctx) {
-    const hooksWithDeps = ctx.options.hooksWithDeps ? new Set(ctx.options.hooksWithDeps as string[]) : HOOKS_WITH_DEPS;
-    const stableSetterHooks = ctx.options.stableSetterHooks ? new Set(ctx.options.stableSetterHooks as string[]) : STABLE_SETTER_HOOKS;
-    const stableValueHooks = ctx.options.stableValueHooks ? new Set(ctx.options.stableValueHooks as string[]) : STABLE_VALUE_HOOKS;
+    const hooksWithDeps = ctx.ruleOption.stringSet("hooksWithDeps", HOOKS_WITH_DEPS);
+    const stableSetterHooks = ctx.ruleOption.stringSet("stableSetterHooks", STABLE_SETTER_HOOKS);
+    const stableValueHooks = ctx.ruleOption.stringSet("stableValueHooks", STABLE_VALUE_HOOKS);
 
     ctx.walk((node) => {
       if (!ts.isCallExpression(node)) return;

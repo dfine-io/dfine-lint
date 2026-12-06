@@ -1,8 +1,7 @@
-// Enforces React best practices: no nested component definitions,
-// no object/array literals in JSX props (causes re-renders),
-// and proper hook dependency patterns. Prevents silent performance bugs.
+// Enforces React patterns that compile but misbehave: components defined inside render,
+// unguarded setState in effects, and <button> without a type. Async effect callbacks are no-misused-promises'.
 import ts from "typescript";
-import { defineRule, isInConditionalBranch, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isInConditionalBranch, isPackageTypeNamed, resolveCallee, returnsReactElement, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -11,14 +10,17 @@ import { defineRule, isInConditionalBranch, resolveCallee, valueSymbolOf } from 
 const STATE_HOOKS = new Set(["useState", "useReducer", "useTransition", "useActionState"]);
 // ===========================================================================
 
-// A call of react's own hook `name`; React.useEffect and import aliases included
-function isReactHook(call: ts.CallExpression, checker: ts.TypeChecker, name: string): boolean {
+// React's component types: a prop typed with one mounts the component it is given (component={Inner})
+const REACT_COMPONENT_TYPES: ReadonlySet<string> = new Set(["ComponentType", "ElementType", "FunctionComponent", "FC", "ComponentClass", "JSXElementConstructor"]);
+
+// A call of react's own function `name`; React.useEffect and import aliases included
+function isReactCall(call: ts.CallExpression, checker: ts.TypeChecker, name: string): boolean {
   const callee = resolveCallee(call, checker);
   return callee?.packageName === "react" && callee.name === name;
 }
 
 // TypeChecker: call is a React state setter from useState/useReducer destructuring at index 1
-function isReactStateSetterCall(call: ts.CallExpression, checker: ts.TypeChecker, stateHooks: Set<string>): boolean {
+function isReactStateSetterCall(call: ts.CallExpression, checker: ts.TypeChecker, stateHooks: ReadonlySet<string>): boolean {
   const sym = checker.getSymbolAtLocation(call.expression);
   if (!sym?.valueDeclaration) return false;
   const decl = sym.valueDeclaration;
@@ -37,19 +39,35 @@ function isReactStateSetterCall(call: ts.CallExpression, checker: ts.TypeChecker
   return callee?.packageName === "react" && stateHooks.has(callee.name);
 }
 
-// Check if any identifier in the node resolves to one of the given symbols
-function refsAnySymbol(node: ts.Node, symbols: Set<ts.Symbol>, checker: ts.TypeChecker): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    if (ts.isIdentifier(n)) {
-      const sym = valueSymbolOf(n, checker);
-      if (sym && symbols.has(sym)) found = true;
-    }
-    ts.forEachChild(n, scan);
+// A variable and the property names read below it, through non-null assertions: props.user.id in [props.user.id]
+type ReadPath = { readonly root: ts.Symbol; readonly names: readonly string[] };
+
+function readPathOf(expr: ts.Expression, checker: ts.TypeChecker): ReadPath | undefined {
+  const names: string[] = [];
+  let target = expr;
+  while (ts.isPropertyAccessExpression(target) || ts.isNonNullExpression(target) || ts.isParenthesizedExpression(target)) {
+    if (ts.isPropertyAccessExpression(target)) names.unshift(target.name.text);
+    target = target.expression;
   }
-  scan(node);
-  return found;
+  const root = ts.isIdentifier(target) ? valueSymbolOf(target, checker) : undefined;
+  return root ? { root, names } : undefined;
+}
+
+// The node reads a dependency: a whole read chain lies on a dependency's path, above or below it, so props.user.id
+// syncs [props.user.id] and props.other does not
+function readsDependency(node: ts.Node, deps: readonly ReadPath[], checker: ts.TypeChecker): boolean {
+  const onPath = (read: ReadPath, dep: ReadPath): boolean =>
+    read.root === dep.root && read.names.every((name, i) => i >= dep.names.length || dep.names[i] === name);
+  // forEachChild stops at the first true; a property name is part of the chain it ends, never a read of its own
+  const scan = (n: ts.Node): boolean => {
+    if (!ts.isIdentifier(n) || (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) return ts.forEachChild(n, scan) ?? false;
+    let chain: ts.Expression = n;
+    while ((ts.isPropertyAccessExpression(chain.parent) && chain.parent.expression === chain) || ts.isNonNullExpression(chain.parent) ||
+      ts.isParenthesizedExpression(chain.parent)) chain = chain.parent;
+    const read = readPathOf(chain, checker);
+    return !!read && deps.some((dep) => onPath(read, dep));
+  };
+  return scan(node);
 }
 
 // Check if setState arg is a safe constant (empty array, new expression, boolean/null literal)
@@ -61,22 +79,70 @@ function isSafeSetStateArg(arg: ts.Expression): boolean {
     || arg.kind === ts.SyntaxKind.NullKeyword;
 }
 
-// Check if node is inside a nested closure (arrow/function) relative to the callback boundary
-function isInsideNestedClosure(node: ts.Node, boundary: ts.Node): boolean {
-  let parent: ts.Node | undefined = node.parent;
-  while (parent && parent !== boundary) {
-    if (ts.isArrowFunction(parent) || ts.isFunctionExpression(parent)) return true;
-    parent = parent.parent;
-  }
-  return false;
+// A callback useMemo runs once per dependency change: what it defines keeps its identity across renders
+function isMemoCallback(fn: ts.Node, checker: ts.TypeChecker): boolean {
+  return ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn) && isReactCall(fn.parent, checker, "useMemo");
 }
 
-// Check if setState call is guarded (safe constant arg or arg references dependency symbols)
-function isGuardedSetState(call: ts.CallExpression, depSymbols: Set<ts.Symbol>, checker: ts.TypeChecker): boolean {
+// A name React may mount, by its written form: a tag (<Inner />), a prop's identifier value (component={Inner}) or
+// the first argument of a call written createElement; a helper called as row() is none
+function mountCandidate(n: ts.Node): ts.Identifier | undefined {
+  if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName)) return n.tagName;
+  if (ts.isJsxExpression(n) && n.expression && ts.isIdentifier(n.expression) && ts.isJsxAttribute(n.parent)) return n.expression;
+  if (!ts.isCallExpression(n)) return undefined;
+  const callee = n.expression;
+  const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+  const [first] = n.arguments;
+  return name === "createElement" && first && ts.isIdentifier(first) ? first : undefined;
+}
+
+// A function's mount candidates by written name, kept per function for one file
+type MountCache = Map<ts.Node, Map<string, ts.Identifier[]>>;
+
+// The candidates a function holds by written name, read once per function with no checker query
+function mountCandidates(scope: ts.Node, cache: MountCache): Map<string, ts.Identifier[]> {
+  const cached = cache.get(scope);
+  if (cached) return cached;
+  const candidates = new Map<string, ts.Identifier[]>();
+  function scan(n: ts.Node): void {
+    const candidate = mountCandidate(n);
+    if (candidate) {
+      const named = candidates.get(candidate.text);
+      if (named) named.push(candidate);
+      else candidates.set(candidate.text, [candidate]);
+    }
+    ts.forEachChild(n, scan);
+  }
+  scan(scope);
+  cache.set(scope, candidates);
+  return candidates;
+}
+
+// React mounts the candidate: a tag always, a createElement argument when react's own createElement takes it, and a
+// prop value when the prop is typed as a component type
+function isReactMount(candidate: ts.Identifier, checker: ts.TypeChecker): boolean {
+  const parent = candidate.parent;
+  if (ts.isCallExpression(parent)) return isReactCall(parent, checker, "createElement");
+  if (!ts.isJsxExpression(parent)) return true;
+  const type = checker.getContextualType(candidate);
+  return !!type && isPackageTypeNamed(type, checker, "react", REACT_COMPONENT_TYPES);
+}
+
+// The scope mounts the name with the same symbol; the written name prefilters, so the checker confirms only a
+// candidate named like the function, and a shadowing Inner is no mount
+function isMounted(name: ts.Identifier, scope: ts.Node, checker: ts.TypeChecker, cache: MountCache): boolean {
+  const candidates = mountCandidates(scope, cache).get(name.text);
+  if (!candidates) return false;
+  const symbol = checker.getSymbolAtLocation(name);
+  return symbol !== undefined && candidates.some((c) => checker.getSymbolAtLocation(c) === symbol && isReactMount(c, checker));
+}
+
+// A guarded setState call: a safe constant argument, or one that reads a dependency
+function isGuardedSetState(call: ts.CallExpression, deps: readonly ReadPath[], checker: ts.TypeChecker): boolean {
   const firstArg = call.arguments[0];
   if (!firstArg) return false;
   if (isSafeSetStateArg(firstArg)) return true;
-  return depSymbols.size > 0 && refsAnySymbol(firstArg, depSymbols, checker);
+  return deps.length > 0 && readsDependency(firstArg, deps, checker);
 }
 
 // A condition guards the setter: an if/ternary branch, the right side of &&, || or ??, or an earlier `if (...) return;`
@@ -91,134 +157,57 @@ function isBehindCondition(call: ts.CallExpression, body: ts.Block): boolean {
   return body.statements.some((s) => s.end <= call.getStart() && ts.isIfStatement(s) && exits(s.thenStatement));
 }
 
-function hasAbortGuard(
-  body: ts.Block,
-  checker: ts.TypeChecker
-): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    // new AbortController(): the lib's class, however it is spelled locally
-    if (ts.isNewExpression(n)) {
-      const ctor = resolveCallee(n, checker);
-      if (ctor?.lib && ctor.name === "AbortController") { found = true; return; }
-    }
-    // Structural: let boolean variable (cleanup flag pattern — any name)
-    if (
-      ts.isVariableDeclaration(n) && n.initializer &&
-      (n.initializer.kind === ts.SyntaxKind.TrueKeyword || n.initializer.kind === ts.SyntaxKind.FalseKeyword) &&
-      n.parent && ts.isVariableDeclarationList(n.parent) &&
-      !(n.parent.flags & ts.NodeFlags.Const)
-    ) {
-      found = true; return;
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(body);
-  return found;
-}
-
-function isHookWrapper(parent: ts.Node, checker: ts.TypeChecker): boolean {
-  return ts.isCallExpression(parent) && (isReactHook(parent, checker, "useCallback") || isReactHook(parent, checker, "useMemo"));
-}
-
 export default defineRule({
   meta: {
     category: "quality",
-    description: "React patterns: nested-component, setState-in-effect, race-condition, use-button-type",
-    subChecks: 4,
+    description: "React patterns: nested-component, setState-in-effect, use-button-type",
+    subChecks: 3,
   },
   check(ctx) {
-    // Components exist only in JSX files; a nested `return (a + b)` in a .ts file is no component
-    if (ctx.sourceFile.languageVariant !== ts.LanguageVariant.JSX) return;
-
-    const stateHooks = ctx.options.stateHooks ? new Set(ctx.options.stateHooks as string[]) : STATE_HOOKS;
+    // JSX parses only in JSX files; hooks and their effects live in .ts files as well
+    const jsx = ctx.sourceFile.languageVariant === ts.LanguageVariant.JSX;
+    const stateHooks = ctx.ruleOption.stringSet("stateHooks", STATE_HOOKS);
+    const mounted: MountCache = new Map();
 
     ctx.walk((node) => {
-      // no-nested-component: component defined inside render
-      if (
-        (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node)) &&
-        node.parent
-      ) {
-        // Check if this is a component (returns JSX) inside another component
-        const isJsxReturn = node.body && ts.isBlock(node.body)
-          ? node.body.statements.some((s) =>
-              ts.isReturnStatement(s) && s.expression &&
-              (ts.isJsxElement(s.expression) || ts.isJsxSelfClosingElement(s.expression) ||
-                ts.isJsxFragment(s.expression) || ts.isParenthesizedExpression(s.expression))
-            )
-          : false;
-
-        if (isJsxReturn) {
-          // Skip: function inside object literal property (TanStack column defs, config objects)
-          if (ts.isPropertyAssignment(node.parent) || ts.isPropertyDeclaration(node.parent)) return;
-          // Skip: current function is a direct call argument (.map, .filter, .then callbacks)
-          if (ts.isCallExpression(node.parent) && node.parent.arguments.some((a) => a === node)) return;
-          // Skip: IIFE — immediately invoked, not a persistent component identity
-          if (ts.isParenthesizedExpression(node.parent) && ts.isCallExpression(node.parent.parent) && node.parent.parent.expression === node.parent) return;
-          if (ctx.isSubCheckDisabled("nested-component")) return;
-
-          let parentFn: ts.Node | undefined = node.parent;
-          while (parentFn) {
-            const isFn = (ts.isFunctionDeclaration(parentFn) || ts.isArrowFunction(parentFn) || ts.isFunctionExpression(parentFn)) && parentFn !== node;
-            if (!isFn) { parentFn = parentFn.parent; continue; }
-            if (ts.isCallExpression(parentFn.parent) && parentFn.parent.arguments.some((a) => a === parentFn)) break;
-            if (isHookWrapper(parentFn.parent, ctx.checker)) break;
-            ctx.reportAt(node, "Component defined inside render — extract to module scope to avoid re-mount on every render", { action: "extract-component", pattern: "const Inner = () => <JSX/>; // at module scope", reference: "https://react.dev/reference/rules" }, "nested-component");
-            break;
-          }
+      // no-nested-component: a function mounted (<Inner />, component={Inner}) inside the render that defines it
+      if (jsx && (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && !ctx.isSubCheckDisabled("nested-component")) {
+        // Its name: a declaration's own, or what it is bound or assigned to (const Inner = () => <i />)
+        const name = ts.getNameOfDeclaration(node);
+        // The render it sits in: the nearest enclosing function that returns an element, unless useMemo keeps it; a
+        // factory returning a component defines it once
+        const parentFn = name && ts.isIdentifier(name) ? ts.findAncestor(node.parent, ts.isFunctionLike) : undefined;
+        if (name && ts.isIdentifier(name) && parentFn && isMounted(name, parentFn, ctx.checker, mounted) &&
+            !isMemoCallback(parentFn, ctx.checker) && returnsReactElement(parentFn, ctx.checker)) {
+          ctx.reportAt(node, "Component defined inside render — extract to module scope to avoid re-mount on every render", { action: "extract-component", pattern: "const Inner = () => <JSX/>; // at module scope", reference: "https://react.dev/reference/rules" }, "nested-component");
         }
       }
 
-      // useEffect checks: shared guard for setState-in-effect + race-condition
-      if (ts.isCallExpression(node) && node.arguments.length > 0 && isReactHook(node, ctx.checker, "useEffect")) {
+      // setState-in-effect: an unguarded setter call that runs while the effect runs
+      if (ts.isCallExpression(node) && node.arguments.length > 0 && isReactCall(node, ctx.checker, "useEffect")) {
         const [callback, depsArg] = node.arguments;
-        if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
-          const cb = callback;
+        if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && ts.isBlock(callback.body)) {
+          const body = callback.body;
           const isEmptyDeps = depsArg && ts.isArrayLiteralExpression(depsArg) && depsArg.elements.length === 0;
 
-          // Collect dep symbols for prop-sync detection (symbol identity, not name strings)
-          const depSymbols = new Set<ts.Symbol>();
-          if (depsArg && ts.isArrayLiteralExpression(depsArg)) {
-            for (const el of depsArg.elements) {
-              const target = ts.isPropertyAccessExpression(el) ? el.expression : el;
-              if (ts.isIdentifier(target)) {
-                const sym = ctx.checker.getSymbolAtLocation(target);
-                if (sym) depSymbols.add(sym);
+          // The dependency paths a setter may sync from, by symbol identity, never by name
+          const deps = depsArg && ts.isArrayLiteralExpression(depsArg)
+            ? depsArg.elements.flatMap((el) => readPathOf(el, ctx.checker) ?? [])
+            : [];
+
+          function checkSetState(n: ts.Node): void {
+            // A setter in a nested function form, a returned cleanup, object methods and accessors too, runs later
+            if (ts.isFunctionLike(n)) return;
+            if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && isReactStateSetterCall(n, ctx.checker, stateHooks)) {
+              if (!isEmptyDeps && !isGuardedSetState(n, deps, ctx.checker) && !isBehindCondition(n, body)) {
+                ctx.reportAt(n, `Guard ${n.expression.text}() in useEffect with condition or move to event handler`, { action: "guard-setState", pattern: "Add guard condition or move to event handler" });
               }
             }
+            ts.forEachChild(n, checkSetState);
           }
-
-          if (callback.body && ts.isBlock(callback.body)) {
-            const body = callback.body;
-            function checkSetState(n: ts.Node): void {
-              if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && isReactStateSetterCall(n, ctx.checker, stateHooks)) {
-                if (!isEmptyDeps && !isInsideNestedClosure(n, cb) && !isGuardedSetState(n, depSymbols, ctx.checker) && !isBehindCondition(n, body)) {
-                  ctx.reportAt(n, `Guard ${n.expression.text}() in useEffect with condition or move to event handler`, { action: "guard-setState", pattern: "Add guard condition or move to event handler" });
-                }
-              }
-              ts.forEachChild(n, checkSetState);
-            }
-            for (const stmt of callback.body.statements) {
-              if (!ts.isReturnStatement(stmt)) checkSetState(stmt);
-            }
-          }
+          checkSetState(body);
         }
-
-        // no-race-condition-setState
-        if (
-          callback &&
-          (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
-          (ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0
-        ) {
-          if (callback.body && ts.isBlock(callback.body)) {
-            const hasCleanup = callback.body.statements.some((s) => ts.isReturnStatement(s));
-            if (!hasCleanup && !hasAbortGuard(callback.body, ctx.checker)) {
-              ctx.reportAt(callback, "Add cleanup function to async useEffect -- return abort controller", { action: "add-abort-controller", pattern: "const ctrl = new AbortController(); return () => ctrl.abort();" });
-            }
-          }
-        }
-      } // close isUseEffectCall
+      }
 
       // use-button-type: <button> without type attribute defaults to "submit"
       if (

@@ -1,9 +1,9 @@
 // Enforces 9 sub-checks for type safety and semantic identity principles.
 // Checks: Partial to Pick, Record to named keys, index signatures,
-// redundant typeof, const to satisfies, in to discriminant, mutable to readonly,
-// inline union to named type alias, redundant null check. Precision at the source eliminates downstream guards.
+// redundant typeof, redundant null check, const to satisfies, in to discriminant, mutable to readonly,
+// inline union to named type alias. Precision at the source eliminates downstream guards.
 import ts from "typescript";
-import { defineRule, isLibDeclaration, isWriteTarget } from "@dfine-io-gmbh/dlint";
+import { defineRule, isFunctionNode, isLibDeclaration, isNullishValue, isSameReference, isWriteTarget } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -17,8 +17,7 @@ function getLiteralKeys(obj: ts.ObjectLiteralExpression): string[] {
   const keys: string[] = [];
   for (const prop of obj.properties) {
     if (ts.isPropertyAssignment(prop)) {
-      if (ts.isIdentifier(prop.name)) keys.push(prop.name.text);
-      else if (ts.isStringLiteral(prop.name)) keys.push(prop.name.text);
+      if (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) keys.push(prop.name.text);
     } else if (ts.isShorthandPropertyAssignment(prop)) {
       keys.push(prop.name.text); // ShorthandPropertyAssignment.name: Identifier
     }
@@ -59,12 +58,11 @@ export default defineRule({
     subChecks: 9,
   },
   check(ctx) {
-    const mutatingArrayMethods = ctx.options.mutatingArrayMethods ? new Set(ctx.options.mutatingArrayMethods as string[]) : MUTATING_ARRAY_METHODS;
+    const mutatingArrayMethods = ctx.ruleOption.stringSet("mutatingArrayMethods", MUTATING_ARRAY_METHODS);
 
     if (ctx.sourceFile.isDeclarationFile) return;
     // Exempt: re-export-only files (UI component wrappers that re-export third-party primitives)
-    const sf = ctx.sourceFile;
-    if (sf.statements.every(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isExportAssignment(s))) return;
+    if (ctx.sourceFile.statements.every(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isExportAssignment(s))) return;
 
     ctx.walk((node) => {
       // Sub-check 1: partial-to-pick — Partial<T> with known-key object literal
@@ -78,8 +76,8 @@ export default defineRule({
         ts.isObjectLiteralExpression(node.initializer)
       ) {
         const assignedKeys = getLiteralKeys(node.initializer);
-        if (assignedKeys.length > 0) {
-          const typeArg = node.type.typeArguments[0]!;
+        const typeArg = node.type.typeArguments[0];
+        if (assignedKeys.length > 0 && typeArg) {
           const innerType = ctx.checker.getTypeAtLocation(typeArg);
           const totalProps = innerType.getProperties().length;
           if (assignedKeys.length < totalProps) {
@@ -98,7 +96,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 3: record-known-keys — Record<string, V> with literal-key object literal
+      // Sub-check 2: record-known-keys — Record<string, V> with literal-key object literal
       if (
         ts.isVariableDeclaration(node) &&
         node.type &&
@@ -108,9 +106,8 @@ export default defineRule({
         node.initializer &&
         ts.isObjectLiteralExpression(node.initializer)
       ) {
-        const keyTypeArg = node.type.typeArguments[0]!;
-        const keyType = ctx.checker.getTypeAtLocation(keyTypeArg);
-        if (keyType.flags & ts.TypeFlags.String) {
+        const keyTypeArg = node.type.typeArguments[0];
+        if (keyTypeArg && ctx.checker.getTypeAtLocation(keyTypeArg).flags & ts.TypeFlags.String) {
           const literalKeys = getLiteralKeys(node.initializer);
           if (literalKeys.length >= 2) {
             ctx.reportAt(
@@ -125,7 +122,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 4: index-signature-abuse — [key: string]: T alongside named properties
+      // Sub-check 3: index-signature-abuse — [key: string]: T alongside named properties
       if (
         ts.isInterfaceDeclaration(node) ||
         ts.isTypeLiteralNode(node)
@@ -150,7 +147,7 @@ export default defineRule({
         }
       }
 
-      // Sub-check 5: redundant-typeof — typeof guard where TypeChecker already knows the type
+      // Sub-check 4: redundant-typeof — typeof guard where TypeChecker already knows the type
       if (
         ts.isBinaryExpression(node) &&
         (node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
@@ -183,22 +180,22 @@ export default defineRule({
         }
       }
 
-      // Sub-check 10: redundant-nullcheck — x !== undefined / x != null on non-nullable type
+      // Sub-check 5: redundant-nullcheck — x !== undefined / x != null on non-nullable type
       if (
         ts.isBinaryExpression(node) &&
         !ctx.isSubCheckDisabled("redundant-nullcheck")
       ) {
         const op = node.operatorToken.kind;
-        const isStrictNull =
-          (op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken) &&
-          (node.right.kind === ts.SyntaxKind.UndefinedKeyword || node.right.kind === ts.SyntaxKind.NullKeyword);
-        const isLooseNull =
-          (op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken) &&
-          (node.right.kind === ts.SyntaxKind.NullKeyword || node.right.kind === ts.SyntaxKind.UndefinedKeyword);
-        if ((isStrictNull || isLooseNull) && ts.isIdentifier(node.left)) {
-          const operandType = ctx.checker.getTypeAtLocation(node.left);
-          // Redundant only when null AND undefined are both unassignable to the operand.
-          // any/unknown accept null/undefined, so they self-exclude without a flag check.
+        const isEquality =
+          op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+          op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
+        if (isEquality && ts.isIdentifier(node.left) && isNullishValue(node.right, ctx.checker)) {
+          const leftType = ctx.checker.getTypeAtLocation(node.left);
+          // A generic operand (T, or Awaited<T> & {} after a null check) answers through its base constraint, and one
+          // without a constraint may hold anything; a union or intersection resolves the generic members it holds
+          const answersByConstraint = (leftType.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.UnionOrIntersection)) !== 0;
+          const operandType = answersByConstraint ? (ctx.checker.getBaseConstraintOfType(leftType) ?? ctx.checker.getUnknownType()) : leftType;
+          // Redundant only when null AND undefined are both unassignable; any and unknown accept both
           const nullAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getNullType(), operandType);
           const undefinedAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getUndefinedType(), operandType);
           if (!nullAssignable && !undefinedAssignable) {
@@ -227,11 +224,10 @@ export default defineRule({
         !isTypeRefNamed(node.type, "Record", ctx.checker)
       ) {
         const parent = node.parent;
-        const typeNode = node.type;
         if (ts.isVariableDeclarationList(parent) &&
             parent.flags & ts.NodeFlags.Const) {
           // getTypeFromTypeNode: annotation type (as written) vs inferred type
-          const annotatedType = ctx.checker.getTypeFromTypeNode(typeNode);
+          const annotatedType = ctx.checker.getTypeFromTypeNode(node.type);
           const inferredType = ctx.checker.getTypeAtLocation(node.initializer);
           // Skip if inferred type is wider than annotated (satisfies would fail)
           if (!ctx.checker.isTypeAssignableTo(inferredType, annotatedType)) return;
@@ -270,77 +266,51 @@ export default defineRule({
         }
       }
 
-      // Sub-check 8: prefer-readonly — T[] parameter never mutated in function body
+      // Sub-check 8: prefer-readonly — annotated T[] parameter never mutated in function body; the annotation test runs before the type query
       if (
         ts.isParameter(node) &&
-        ts.isIdentifier(node.name)
+        ts.isIdentifier(node.name) &&
+        node.type
       ) {
         const paramType = ctx.checker.getTypeAtLocation(node.name);
         if (ctx.checker.isArrayType(paramType)) {
-          const typeNode = node.type;
           // Read readonly off the resolved type: the checker already sees through aliases and Readonly<T[]>
           const arraySymbol = paramType.getSymbol();
           const isReadonly = !!arraySymbol && isLibDeclaration(arraySymbol) && arraySymbol.getName() === "ReadonlyArray";
-          if (typeNode && !isReadonly) {
-            const fn = node.parent;
-            const body = ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) ||
-              ts.isFunctionExpression(fn) || ts.isMethodDeclaration(fn)
-              ? (ts.isArrowFunction(fn) && !ts.isBlock(fn.body) ? null : (fn.body ?? null))
-              : null;
-            if (body && ts.isBlock(body)) {
-              let mutated = false;
-              const paramSymbol = ctx.checker.getSymbolAtLocation(node.name);
-              if (!paramSymbol) return;
-              function scanMutations(n: ts.Node): void {
-                if (mutated) return;
-                // arr.push(), arr.sort(), etc. — mutating method call
-                if (
-                  ts.isPropertyAccessExpression(n) &&
-                  ts.isIdentifier(n.expression) &&
-                  ctx.checker.getSymbolAtLocation(n.expression) === paramSymbol &&
-                  mutatingArrayMethods.has(n.name.text)
-                ) {
-                  mutated = true;
-                  return;
+          const paramBody = isFunctionNode(node.parent) ? node.parent.body : undefined;
+          if (!isReadonly && paramBody && ts.isBlock(paramBody)) {
+            const paramName = node.name;
+            const isParamRead = (expr: ts.Expression): boolean => isSameReference(expr, paramName, ctx.checker);
+            // forEachChild stops at the first true
+            const isMutated = (n: ts.Node): boolean => {
+              // arr.push(), arr.sort(), etc. — mutating method call
+              if (ts.isPropertyAccessExpression(n) && mutatingArrayMethods.has(n.name.text) && isParamRead(n.expression)) return true;
+              // arr[i] = x, arr[i]++, [arr[i]] = xs, delete arr[i]: any element write
+              if (ts.isElementAccessExpression(n) && isWriteTarget(n) && isParamRead(n.expression)) return true;
+              return ts.forEachChild(n, isMutated) ?? false;
+            };
+            if (!isMutated(paramBody)) {
+              ctx.reportAt(
+                node.name,
+                `Mark '${node.name.text}' as readonly T[] -- never mutated in function body`,
+                {
+                  action: "use-readonly-array",
+                  pattern: "Use readonly T[] or ReadonlyArray<T> - never mutated",
+                  reference: "https://www.typescriptlang.org/docs/handbook/utility-types.html",
                 }
-                // arr[i] = x, arr[i]++, [arr[i]] = xs, delete arr[i]: any element write
-                if (
-                  ts.isElementAccessExpression(n) &&
-                  ts.isIdentifier(n.expression) &&
-                  ctx.checker.getSymbolAtLocation(n.expression) === paramSymbol &&
-                  isWriteTarget(n)
-                ) {
-                  mutated = true;
-                  return;
-                }
-                ts.forEachChild(n, scanMutations);
-              }
-              scanMutations(body);
-              if (!mutated) {
-                ctx.reportAt(
-                  node.name,
-                  `Mark '${node.name.text}' as readonly T[] -- never mutated in function body`,
-                  {
-                    action: "use-readonly-array",
-                    pattern: "Use readonly T[] or ReadonlyArray<T> - never mutated",
-                    reference: "https://www.typescriptlang.org/docs/handbook/utility-types.html",
-                  }
-                );
-              }
+              );
             }
           }
         }
       }
 
-      // Sub-check 9: no-string-literal-union — inline 2+ string literals in param/return type
-      if (ts.isUnionTypeNode(node) && node.types.length >= 2) {
+      // Sub-check 9: no-string-literal-union — inline 2+ string literals in a parameter or property type
+      if (ts.isUnionTypeNode(node)) {
         const literalMembers = node.types.filter(
           (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)
         );
         if (literalMembers.length >= 2 && literalMembers.length === node.types.length) {
-          const inParam = ts.isParameter(node.parent) || ts.isPropertySignature(node.parent);
-          const inReturn = ts.isTypeAliasDeclaration(node.parent);
-          if (inParam && !inReturn) {
+          if (ts.isParameter(node.parent) || ts.isPropertySignature(node.parent)) {
             ctx.reportAt(
               node,
               `Extract inline string union to named type alias -- ${literalMembers.length} literal members`,

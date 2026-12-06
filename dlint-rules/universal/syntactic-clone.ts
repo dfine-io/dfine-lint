@@ -3,9 +3,11 @@
 // Cross-file only, not cross-route — prevents unintended code duplication.
 // TypeChecker receiver-type filter eliminates cross-domain false positives.
 import ts from "typescript";
+import { posix } from "node:path";
 import {
   defineRule,
   isProjectSourceFile,
+  sharesReceiverTypes,
   tokenizeFile,
   tokenBagSimilarity,
   type TokenizedBlock,
@@ -22,15 +24,16 @@ const MIN_CLONE_SIMILARITY = 0.92;
 const MIN_STATEMENTS = 10;
 // ===========================================================================
 
-interface ClonePair {
-  a: TokenizedBlock;
-  b: TokenizedBlock;
-  similarity: number;
-}
+type ClonePair = {
+  readonly a: TokenizedBlock;
+  readonly b: TokenizedBlock;
+  readonly similarity: number;
+};
 
-function areDifferentRoutes(fileA: string, fileB: string): boolean {
-  const dirA = fileA.split("/").slice(0, -1);
-  const dirB = fileB.split("/").slice(0, -1);
+// A block beside its file's directory segments, split once per file since the route test runs per pair
+type Candidate = { readonly block: TokenizedBlock; readonly dirs: readonly string[] };
+
+function areDifferentRoutes(dirA: readonly string[], dirB: readonly string[]): boolean {
   let shared = 0;
   const minLen = Math.min(dirA.length, dirB.length);
   for (let i = 0; i < minLen; i++) {
@@ -40,49 +43,32 @@ function areDifferentRoutes(fileA: string, fileB: string): boolean {
   return dirA.length - shared >= 2 && dirB.length - shared >= 2;
 }
 
-function collectReceiverSymbols(node: ts.Node, checker: ts.TypeChecker): Set<ts.Symbol> {
-  const symbols = new Set<ts.Symbol>();
-  function scan(n: ts.Node): void {
-    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
-      const sym = checker.getTypeAtLocation(n.expression.expression).getSymbol();
-      if (sym) symbols.add(sym);
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(node);
-  return symbols;
-}
-
-function sharesReceiverTypes(a: TokenizedBlock, b: TokenizedBlock, checker: ts.TypeChecker): boolean {
-  const symsA = collectReceiverSymbols(a.node, checker);
-  const symsB = collectReceiverSymbols(b.node, checker);
-  if (symsA.size === 0 || symsB.size === 0) return true;
-  for (const s of symsA) { if (symsB.has(s)) return true; }
-  return false;
-}
-
 const clonePairsCache = new WeakMap<ts.Program, ClonePair[]>();
 
 function buildCloneMap(program: ts.Program, minCloneSimilarity: number, minStatements: number): ClonePair[] {
-  const allBlocks: TokenizedBlock[] = [];
+  const candidates: Candidate[] = [];
   for (const sf of program.getSourceFiles()) {
     if (!isProjectSourceFile(sf)) continue;
+    const dirs = sf.fileName.split("/").slice(0, -1);
     for (const block of tokenizeFile(sf)) {
-      if (block.stmtCount >= minStatements) allBlocks.push(block);
+      if (block.stmtCount >= minStatements) candidates.push({ block, dirs });
     }
   }
 
   const pairs: ClonePair[] = [];
-  for (let i = 0; i < allBlocks.length; i++) {
-    for (let j = i + 1; j < allBlocks.length; j++) {
-      const a = allBlocks[i];
-      const b = allBlocks[j];
-      if (!a || !b) continue;
+  for (let i = 0; i < candidates.length; i++) {
+    for (let j = i + 1; j < candidates.length; j++) {
+      const ca = candidates[i];
+      const cb = candidates[j];
+      if (!ca || !cb) continue;
+      const a = ca.block;
+      const b = cb.block;
       if (a.file === b.file) continue;
-      if (areDifferentRoutes(a.file, b.file)) continue;
       // Multiset Jaccard never exceeds (shorter-1)/(longer-1) bigrams: an exact bound that skips most pairs
       const bound = (Math.min(a.tokens.length, b.tokens.length) - 1) / (Math.max(a.tokens.length, b.tokens.length) - 1);
       if (bound < minCloneSimilarity) continue;
+      // The route test walks both paths, so it runs only on the pairs the bound keeps
+      if (areDifferentRoutes(ca.dirs, cb.dirs)) continue;
       // Repeats count: a run of seed() calls matches another run only as long as the counts agree
       const sim = tokenBagSimilarity(a.tokens, b.tokens);
       if (sim >= minCloneSimilarity) pairs.push({ a, b, similarity: sim });
@@ -97,8 +83,8 @@ export default defineRule({
     description: "Syntactic clones: >=92% identical token sequences across files",
   },
   check(ctx) {
-    const minCloneSimilarity = (ctx.options.minCloneSimilarity as number) ?? MIN_CLONE_SIMILARITY;
-    const minStatements = (ctx.options.minStatements as number) ?? MIN_STATEMENTS;
+    const minCloneSimilarity = ctx.ruleOption.number("minCloneSimilarity", MIN_CLONE_SIMILARITY);
+    const minStatements = ctx.ruleOption.number("minStatements", MIN_STATEMENTS);
 
     let clonePairs = clonePairsCache.get(ctx.program);
     if (!clonePairs) {
@@ -111,9 +97,9 @@ export default defineRule({
       const local = pair.a.file === fileName ? pair.a : pair.b.file === fileName ? pair.b : null;
       if (!local) continue;
       const remote = local === pair.a ? pair.b : pair.a;
-      if (!sharesReceiverTypes(local, remote, ctx.checker)) continue;
+      if (!sharesReceiverTypes(local.node, remote.node, ctx.checker)) continue;
       const pct = Math.round(pair.similarity * 100);
-      const remoteShort = remote.file.slice(remote.file.lastIndexOf("/") + 1);
+      const remoteShort = posix.basename(remote.file);
       ctx.reportAt(
         local.node,
         `Extract shared logic from ${local.name} (${local.stmtCount} stmts, ${pct}% similar to ${remote.name} in ${remoteShort}:${remote.line})`,

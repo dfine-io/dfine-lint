@@ -1,27 +1,29 @@
 import { join } from "node:path";
-import type { ExtractorDefinition, ExtractResult, CliOptions, DlintConfig } from "../types.js";
-import { createProgram } from "./program.js";
+import type { CliOptions, DlintConfig } from "../types.js";
+import type { ExtractorDefinition, ExtractResult } from "../extractor-types.js";
+import { buildProgram } from "./program.js";
+import type { BuiltProgram } from "./program.js";
 import { collectFiles } from "./scanner.js";
 
 export function extract(
   opts: CliOptions,
   extractors: readonly ExtractorDefinition[],
-  config: DlintConfig
+  config: DlintConfig,
+  // A run that lints as well passes the program it built, so it is built once
+  sharedProgram?: BuiltProgram,
 ): ExtractResult {
   const start = performance.now();
   const files = collectFiles(opts, config);
 
-  const { program } = createProgram(opts.path, config.tsconfig);
+  const { program } = sharedProgram ?? buildProgram(opts.path, config.tsconfig);
   const checker = program.getTypeChecker();
   const sourceFiles = files.flatMap((f) => program.getSourceFile(join(opts.path, f)) ?? []);
-  const results: Record<string, { items: unknown[]; count: number }> = {};
+  const results: ExtractResult["extractors"] = {};
 
   for (const extractor of extractors) {
-    const items: unknown[] = [];
-    for (const sourceFile of sourceFiles) {
-      const ctx = { program, checker, sourceFile, tags: config.tags ?? [], directive: config.directive ?? "" };
-      items.push(...extractor.extract(ctx));
-    }
+    const items = sourceFiles.flatMap((sourceFile) =>
+      extractor.extract({ program, checker, sourceFile, tags: config.tags ?? [], directive: config.directive ?? "" }),
+    );
     results[extractor.id] = { items, count: items.length };
   }
 

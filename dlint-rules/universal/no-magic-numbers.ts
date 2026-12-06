@@ -17,7 +17,7 @@ export default defineRule({
     subChecks: 1,
   },
   check(ctx) {
-    const ignoredNumbers = ctx.options.ignoredNumbers ? new Set(ctx.options.ignoredNumbers as number[]) : IGNORED_NUMBERS;
+    const ignoredNumbers = ctx.ruleOption.numberSet("ignoredNumbers", IGNORED_NUMBERS);
     ctx.walk((node) => {
       if (ts.isNumericLiteral(node)) {
         const value = Number(node.text);

@@ -2,13 +2,7 @@
 // ""+x instead of String(x), !! in boolean context.
 // Explicit conversions make intent clear and prevent subtle bugs.
 import ts from "typescript";
-import { defineRule, isInBooleanContext, isStringType } from "@dfine-io-gmbh/dlint";
-
-// NullKeyword or undefined type (TypeChecker-verified, not name-based)
-function isNullishLiteral(n: ts.Node, checker: ts.TypeChecker): boolean {
-  if (n.kind === ts.SyntaxKind.NullKeyword) return true;
-  return (checker.getTypeAtLocation(n).flags & ts.TypeFlags.Undefined) !== 0;
-}
+import { defineRule, isInBooleanContext, isNullishValue, isStringType } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -27,7 +21,7 @@ export default defineRule({
         (node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken ||
           node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken)
       ) {
-        if (isNullishLiteral(node.right, ctx.checker) || isNullishLiteral(node.left, ctx.checker)) return;
+        if (isNullishValue(node.right, ctx.checker) || isNullishValue(node.left, ctx.checker)) return;
         const isEq = node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken;
         ctx.reportAt(node.operatorToken, `Use ${isEq ? "===" : "!=="} instead of ${isEq ? "==" : "!="}`, { action: "use-strict-equality", pattern: "value === other or value !== other", reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Equality_comparisons_and_sameness" });
       }

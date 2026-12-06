@@ -9,27 +9,51 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-interface SecretPattern {
+type SecretPattern = {
   id: string;
   description: string;
   regex: string;
   examples?: { match?: string[]; noMatch?: string[] };
-}
-interface SecretDb {
-  version: string;
+};
+type SecretDb = {
   denylist?: string[];
   patterns: SecretPattern[];
+};
+
+const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((s: unknown) => typeof s === "string");
+
+function isSecretPattern(p: unknown): p is SecretPattern {
+  if (typeof p !== "object" || p === null) return false;
+  const examples = "examples" in p ? p.examples : undefined;
+  const examplesOk = examples === undefined || (typeof examples === "object" && examples !== null &&
+    (!("match" in examples) || examples.match === undefined || isStringArray(examples.match)) &&
+    (!("noMatch" in examples) || examples.noMatch === undefined || isStringArray(examples.noMatch)));
+  return "id" in p && typeof p.id === "string" && "description" in p && typeof p.description === "string" &&
+    "regex" in p && typeof p.regex === "string" && examplesOk;
+}
+
+// DLINT_SECRET_PATTERNS_PATH may name any file, so the pattern file is parsed, never trusted
+function parseSecretDb(raw: unknown, path: string): SecretDb {
+  const fail = (what: string): never => {
+    throw new Error(`no-secrets pattern file ${path}: ${what}`);
+  };
+  if (typeof raw !== "object" || raw === null || !("patterns" in raw) || !Array.isArray(raw.patterns)) return fail("expected an object with a patterns array");
+  const patterns = raw.patterns.filter(isSecretPattern);
+  if (patterns.length !== raw.patterns.length) return fail("each pattern needs a string id, description and regex, and string-array examples");
+  const denylist = "denylist" in raw ? raw.denylist : undefined;
+  if (denylist !== undefined && !isStringArray(denylist)) return fail("denylist must be a string array");
+  return { patterns, denylist };
 }
 
 function loadPatternDb(): {
   patterns: { id: string; description: string; re: RegExp }[];
   gate: RegExp;
-  denylist: Set<string>;
+  denylist: ReadonlySet<string>;
 } {
   const dbPath =
     process.env.DLINT_SECRET_PATTERNS_PATH ??
     join(dirname(fileURLToPath(import.meta.url)), "..", "..", "assets", "secret-patterns.json");
-  const db = JSON.parse(readFileSync(dbPath, "utf8")) as SecretDb;
+  const db = parseSecretDb(JSON.parse(readFileSync(dbPath, "utf8")), dbPath);
   const patterns = db.patterns.map((p) => {
     const re = new RegExp(p.regex);
     for (const sample of p.examples?.match ?? [])

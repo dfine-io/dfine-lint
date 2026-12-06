@@ -69,6 +69,38 @@ export class WithSetter {
   }
 }
 
+// NEGATIVE: a return inside a nested method of a setter is the method's own
+export class SetterWithHelper {
+  private store = 0;
+  set value(v: number) {
+    const clamp = { to(n: number) { return Math.max(0, n); } };
+    this.store = clamp.to(v);
+  }
+}
+
+// NEGATIVE: a throw inside a nested method does not make the catch rethrow
+export async function catchDefersThrow(): Promise<number> {
+  try {
+    return 1;
+  } catch {
+    const guard = { fail() { throw new Error("later"); } };
+    void guard;
+    return 0;
+  } finally {
+    await Promise.resolve();
+  }
+}
+
+// NEGATIVE: an await inside a nested async method runs later, not in finally
+export async function finallyDefersAwait() {
+  try {
+    return 1;
+  } finally {
+    const later = { async run() { await Promise.resolve(); } };
+    void later;
+  }
+}
+
 // POSITIVE: await inside finally block (no catch — a rejected await can mask the try error)
 export async function awaitInFinally() {
   try {
@@ -107,6 +139,13 @@ export function loopFunc() {
   const fns: Array<() => number> = [];
   for (let i = 0; i < 3; i++) {
     fns.push(() => i); // EXPECT: correctness
+  }
+  return fns;
+}
+export function loopFuncMember() {
+  const fns: Array<() => string> = [];
+  for (let i = 0; i < 3; i++) {
+    fns.push(() => i.toFixed()); // EXPECT: correctness
   }
   return fns;
 }

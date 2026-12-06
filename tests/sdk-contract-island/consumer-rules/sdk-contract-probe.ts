@@ -4,6 +4,7 @@
 // default value in expr names that value, not the property it defaults. callee(call, spec): resolveCallee's
 // origin:name[:module][:global] equals spec. typePkg(X, "name"): isTypeFromPackage on X's type.
 // error(X): extendsLibType(X's type, ["Error"]). db(call): isDbCall without a package name.
+// option(): ctx.ruleOption.number reads the island config's probeLimit.
 import ts from "typescript";
 import {
   defineRule,
@@ -58,6 +59,7 @@ export default defineRule({
       if (marker === "db" && arg && isDbCall(arg, ctx.checker, ["select", "insert", "update", "delete"])) {
         ctx.reportAt(node, "db call");
       }
+      if (marker === "option" && ctx.ruleOption.number("probeLimit", 1) === 3) ctx.reportAt(node, "ruleOption probeLimit 3");
     });
   },
 });

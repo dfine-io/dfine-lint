@@ -1,6 +1,5 @@
-// Flags performance antipatterns: regex in loops, array spread in accumulator,
-// unbounded .map()/.filter() chains, and expensive operations in hot paths.
-// These patterns cause O(n^2) or worse degradation at scale.
+// Performance antipatterns whose cost grows with scale: regex built in loops, blocking fs calls, long method chains,
+// array mutation inside .map()/.filter(), delete on collections and barrel imports.
 import ts from "typescript";
 import { defineRule, extendsLibType, isBuiltinCollection, isInsideLoop, isNodeModulesDeclaration, isTypeOnlyImport, resolveCallee, resolveImportedModule } from "@dfine-io-gmbh/dlint";
 
@@ -15,17 +14,23 @@ const SYNC_IO = new Set([
 const MAX_CHAIN_DEPTH = 6;
 // ===========================================================================
 
+// An inner call of a method chain (a.b() in a.b().c()), whose chain is counted at its outermost call
+function isInnerChainCall(call: ts.CallExpression): boolean {
+  const access = call.parent;
+  return ts.isPropertyAccessExpression(access) && ts.isCallExpression(access.parent) && access.parent.expression === access;
+}
+
 export default defineRule({
   meta: {
     category: "performance",
-    description: "Regex-in-loop, sync-io, long-chain, array-mutation-in-callback, barrel-import",
+    description: "Regex-in-loop, sync-io, long-chain, array-mutation-in-callback, array-delete, barrel-import",
     subChecks: 6,
   },
   check(ctx) {
     const offLongChain = ctx.isSubCheckDisabled("long-chain");
     const offBarrel = ctx.isSubCheckDisabled("no-barrel-import");
-    const syncIo = ctx.options.syncIo ? new Set(ctx.options.syncIo as string[]) : SYNC_IO;
-    const maxChainDepth = (ctx.options.maxChainDepth as number) ?? MAX_CHAIN_DEPTH;
+    const syncIo = ctx.ruleOption.stringSet("syncIo", SYNC_IO);
+    const maxChainDepth = ctx.ruleOption.number("maxChainDepth", MAX_CHAIN_DEPTH);
     ctx.walk((node) => {
       // regex-in-loop: new RegExp() inside loop, through any alias of the lib's RegExpConstructor
       if (ts.isNewExpression(node) && isInsideLoop(node) &&
@@ -41,22 +46,21 @@ export default defineRule({
         }
       }
 
-      // long-chain: method chain depth > 6 (exempt third-party builder chains)
-      if (!offLongChain && ts.isCallExpression(node)) {
-        let depth = 0;
+      // long-chain: method chain deeper than maxChainDepth (exempt third-party builder chains), one finding per chain
+      if (!offLongChain && ts.isCallExpression(node) && !isInnerChainCall(node)) {
+        const methods: ts.MemberName[] = [];
         let current: ts.Node = node;
-        let isThirdPartyChain = false;
         while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
-          depth++;
-          if (!isThirdPartyChain) {
-            const methodSym = ctx.checker.getSymbolAtLocation(current.expression.name);
-            if (methodSym && isNodeModulesDeclaration(methodSym)) {
-              isThirdPartyChain = true;
-            }
-          }
+          methods.push(current.expression.name);
           current = current.expression.expression;
         }
-        if (depth > maxChainDepth && !isThirdPartyChain) {
+        const depth = methods.length;
+        // Depth first, so the third-party symbol lookups run only on a chain past the cap
+        const isThirdPartyMethod = (name: ts.MemberName): boolean => {
+          const methodSym = ctx.checker.getSymbolAtLocation(name);
+          return !!methodSym && isNodeModulesDeclaration(methodSym);
+        };
+        if (depth > maxChainDepth && !methods.some(isThirdPartyMethod)) {
           ctx.reportAt(node, `Method chain depth ${depth} — break into variables`, { action: "break-chain", pattern: "const step1 = a.b(); const step2 = step1.c();" }, "long-chain");
         }
       }
@@ -70,24 +74,18 @@ export default defineRule({
         // queue.push() on a project class is no array mutation
         const mutatedType = ctx.checker.getTypeAtLocation(node.expression.expression);
         if (!ctx.checker.isArrayType(mutatedType) && !ctx.checker.isTupleType(mutatedType)) return;
-        let current: ts.Node = node;
-        while (current.parent) {
-          if (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) {
-            const callParent = current.parent;
-            if (ts.isCallExpression(callParent) && ts.isPropertyAccessExpression(callParent.expression)) {
-              const cbMethod = callParent.expression.name.text;
-              // Skip .reduce() — .push() on accumulator is the standard pattern
-              if (cbMethod === "reduce") return;
-              if (cbMethod === "map" || cbMethod === "filter") {
-                const cbReceiverType = ctx.checker.getTypeAtLocation(callParent.expression.expression);
-                if (ctx.checker.isArrayType(cbReceiverType) || ctx.checker.isTupleType(cbReceiverType)) {
-                  ctx.reportAt(node, `Array .${method}() inside .${cbMethod}() — use immutable pattern`, { action: "use-immutable", pattern: "Use .reduce() or .flatMap() instead of .push() in callback" });
-                }
-              }
+        // The function the push runs in; an object method, accessor or nested declaration keeps it
+        const fn = ts.findAncestor(node.parent, ts.isFunctionLike);
+        if (!fn || (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn))) return;
+        const callParent = fn.parent;
+        if (ts.isCallExpression(callParent) && ts.isPropertyAccessExpression(callParent.expression)) {
+          const cbMethod = callParent.expression.name.text;
+          if (cbMethod === "map" || cbMethod === "filter") {
+            const cbReceiverType = ctx.checker.getTypeAtLocation(callParent.expression.expression);
+            if (ctx.checker.isArrayType(cbReceiverType) || ctx.checker.isTupleType(cbReceiverType)) {
+              ctx.reportAt(node, `Array .${method}() inside .${cbMethod}() — use immutable pattern`, { action: "use-immutable", pattern: "Use .reduce() or .flatMap() instead of .push() in callback" });
             }
-            return;
           }
-          current = current.parent;
         }
       }
 

@@ -3,14 +3,14 @@ import { resolveGroups } from "./groups.js";
 
 type Setting = Severity | "off";
 
-export interface SeverityPolicy {
+export type SeverityPolicy = {
   // The severity of a rule's finding, or of one of its sub-checks, in one file or (no file) globally
   of: (rule: RuleDefinition, subCheck?: string, file?: string) => Setting;
   // Whether the rule, or a sub-check the config names, is on in this file (or, without a file, globally)
   runsIn: (rule: RuleDefinition, file?: string) => boolean;
   // Whether any setting turns the rule, or one of its sub-checks, on in at least one file
   everEnabled: (rule: RuleDefinition) => boolean;
-}
+};
 
 // An id with its rule part as the rule's id: a rule in a rulesDir subfolder is also named by its path there
 function canonicalId(id: string, aliases: ReadonlyMap<string, string>): string {
@@ -45,15 +45,26 @@ export function severityPolicy(config: DlintConfig, aliases: ReadonlyMap<string,
     }
     return list;
   };
-  const of = (rule: RuleDefinition, subCheck?: string, file?: string): Setting => {
+  const levelOf = (rule: RuleDefinition, subCheck: string | undefined, file: string | undefined): Setting => {
     const ruleOverride = override(rule.id, file);
     const ruleLevel = ruleOverride ?? rule.meta.severity ?? groups.get(rule.id) ?? fallback;
     if (subCheck === undefined) return ruleLevel;
     const sub = `${rule.id}:${subCheck}`;
     return override(sub, file) ?? (ruleOverride === "off" ? "off" : undefined) ?? groups.get(sub) ?? ruleLevel;
   };
+  // A rule no file-scoped entry names, sub-checks included, gets one answer for every file, so it resolves once
+  const fileScoped = new Set(scopedOverrides.map((o) => o.ruleId.replace(/:.*/, "")));
+  const unscopedLevels = new Map<RuleDefinition, Map<string | undefined, Setting>>();
+  const of = (rule: RuleDefinition, subCheck?: string, file?: string): Setting => {
+    if (fileScoped.has(rule.id)) return levelOf(rule, subCheck, file);
+    let levels = unscopedLevels.get(rule);
+    if (!levels) unscopedLevels.set(rule, (levels = new Map()));
+    let level = levels.get(subCheck);
+    if (level === undefined) levels.set(subCheck, (level = levelOf(rule, subCheck, undefined)));
+    return level;
+  };
   const runsIn = (rule: RuleDefinition, file?: string): boolean =>
-    [undefined, ...subChecks(rule.id)].some((sub) => of(rule, sub, file) !== "off");
+    of(rule, undefined, file) !== "off" || subChecks(rule.id).some((sub) => of(rule, sub, file) !== "off");
   // A file-scoped entry can turn on what is off everywhere else
   const everEnabled = (rule: RuleDefinition): boolean => runsIn(rule) ||
     overrides.some((o) => !!o.files?.length && o.severity !== "off" && (o.ruleId === rule.id || o.ruleId.startsWith(`${rule.id}:`)));

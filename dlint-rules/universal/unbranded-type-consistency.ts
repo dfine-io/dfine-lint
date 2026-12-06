@@ -1,7 +1,7 @@
 // Flags a plain string that drops a brand: a declaration fed only one brand, Map/Set keys, Record keys.
 // brand-erasure reads inflow program-wide and skips every target whose inflow it cannot see.
 import ts from "typescript";
-import { defineRule, hasDirective, isLibDeclaration, isProjectSourceFile, isWriteTarget, resolveSymbol, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, hasDirective, isLibDeclaration, isProjectSourceFile, isTypeReference, isWriteTarget, resolveSymbol, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 const CONTAINER_KEY_METHODS = new Set(["set", "get", "has", "add", "delete"]);
 
@@ -12,9 +12,7 @@ const inflowCache = new WeakMap<ts.Program, Map<ts.Node, Inflow>>();
 function isPlainString(type: ts.Type): boolean {
   if (type.flags & ts.TypeFlags.String) return true;
   if (type.isUnion()) {
-    return type.types.some(
-      (t) => t.flags & ts.TypeFlags.String && !(t.flags & ts.TypeFlags.StringLiteral),
-    );
+    return type.types.some((t) => (t.flags & ts.TypeFlags.String) !== 0);
   }
   return false;
 }
@@ -131,9 +129,8 @@ function getContainerKeyType(
   const sym = receiverType.getSymbol();
   if (!sym || !isLibDeclaration(sym)) return null;
   if (sym.name !== "Map" && sym.name !== "Set") return null;
-  if (!(receiverType.flags & ts.TypeFlags.Object)) return null;
-  if (!((receiverType as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference)) return null;
-  const typeArgs = checker.getTypeArguments(receiverType as ts.TypeReference);
+  if (!isTypeReference(receiverType)) return null;
+  const typeArgs = checker.getTypeArguments(receiverType);
   const keyType = typeArgs[0];
   if (!keyType) return null;
   return { keyType, name: sym.name };
@@ -152,8 +149,11 @@ export default defineRule({
       if (fileHasTarget || isTarget(n, rpc)) fileHasTarget = true;
       else ts.forEachChild(n, scan);
     };
-    scan(ctx.sourceFile);
-    const inflows = !fileHasTarget || ctx.isSubCheckDisabled("brand-erasure") ? undefined : collectInflows(ctx.program, ctx.checker);
+    const erasureOn = !ctx.isSubCheckDisabled("brand-erasure");
+    // Once one file built the program-wide index, every later file reads it without the scan
+    const indexed = inflowCache.has(ctx.program);
+    if (erasureOn && !indexed) scan(ctx.sourceFile);
+    const inflows = erasureOn && (indexed || fileHasTarget) ? collectInflows(ctx.program, ctx.checker) : undefined;
     ctx.walk((node) => {
       // --- Sub-check: brand-erasure — every observed value carries one brand, the annotation says string ---
       const flow = inflows?.get(node);
@@ -204,7 +204,6 @@ export default defineRule({
       // --- Sub-check: record-key — Record<string,V>[brandedKey] ---
       if (
         ts.isElementAccessExpression(node) &&
-        node.argumentExpression &&
         !ctx.isSubCheckDisabled("record-key")
       ) {
         const keyType = ctx.checker.getTypeAtLocation(node.argumentExpression);

@@ -1,5 +1,5 @@
-// typescript — catch-any, throw-string, double-assertion, inferrable, null-check,
-// non-null-assertion, empty-interface, explicit-any, unsafe-index (9 of 11 subchecks).
+// typescript — catch-any, throw-string, double-assertion, inferrable, non-null-assertion, empty-interface,
+// explicit-any, unsafe-index, shadowed-binding, implicit-any-return (all 10 subchecks).
 declare const maybe: { v: number } | null;
 declare const num: number;
 declare const u: unknown;
@@ -24,8 +24,6 @@ export const doubleAssert = u as any as number; // EXPECT: typescript // EXPECT:
 
 export const inferrable: number = num; // EXPECT: typescript
 
-export const nullAccess = maybe.v; // EXPECT: typescript
-
 export const nonNull = maybe!.v; // EXPECT: typescript
 
 export interface EmptyShape {} // EXPECT: typescript
@@ -36,6 +34,21 @@ export const shadowName = 1;
 export function shadows(): number {
   const shadowName = 2; // EXPECT: typescript
   return shadowName;
+}
+// A catch binding is exempt from shadowed-binding, even when an outer variable shares its name
+export function catchShadow(): void {
+  try {
+    JSON.parse("{}");
+  } catch (shadowName: unknown) {
+    void shadowName;
+  }
+}
+// A getter's local shadows the module variable like a function's
+export class Shadowing {
+  get value(): number {
+    const shadowName = 3; // EXPECT: typescript
+    return shadowName;
+  }
 }
 
 // POSITIVE: a key the object does not declare may index into undefined
@@ -58,5 +71,20 @@ export function siblingB(): number {
 }
 export const okStr = "hi";
 export function okFn(): number {
+  return 1;
+}
+// implicit-any-return: a named function and a method that infer any; async (Promise<any>) and a number pass
+export function parsedAny() { // EXPECT: typescript
+  return JSON.parse("1");
+}
+export class Parser {
+  read() { // EXPECT: typescript
+    return JSON.parse("1");
+  }
+}
+export async function parsedLater() {
+  return JSON.parse("1");
+}
+export function inferredNumber() {
   return 1;
 }

@@ -65,11 +65,8 @@ function usesSymbol(node: ts.Node, target: ts.Symbol, checker: ts.TypeChecker): 
     const decl = sym && sym.flags & ts.SymbolFlags.Property ? sym.valueDeclaration : undefined;
     if (decl && ts.isShorthandPropertyAssignment(decl) && checker.getShorthandAssignmentValueSymbol(decl) === target) return true;
   }
-  let found = false;
-  ts.forEachChild(node, (child) => {
-    if (!found) found = usesSymbol(child, target, checker);
-  });
-  return found;
+  // forEachChild stops at the first true
+  return ts.forEachChild(node, (child) => usesSymbol(child, target, checker)) ?? false;
 }
 
 export default defineRule({
@@ -105,14 +102,14 @@ export default defineRule({
       return (e.getText().split("\n")[0] ?? "").slice(0, 40);
     }
 
-    function checkChain(chain: AwaitInfo[]): void {
+    function checkChain(chain: readonly AwaitInfo[]): void {
       if (chain.length < 2) return;
       const head = chain[0];
       if (!head) return;
       // A try around the chain orders its failures; the walk stops at the function the chain runs in
-      for (let parent = head.stmt.parent; !ts.isFunctionLike(parent) && !ts.isSourceFile(parent); parent = parent.parent) {
-        if (ts.isTryStatement(parent) || ts.isCatchClause(parent)) return;
-      }
+      const guarded = ts.findAncestor(head.stmt.parent, (parent) =>
+        ts.isFunctionLike(parent) || ts.isSourceFile(parent) ? "quit" : ts.isTryStatement(parent) || ts.isCatchClause(parent));
+      if (guarded) return;
 
       for (let i = 0; i < chain.length - 1; i++) {
         const first = chain[i];

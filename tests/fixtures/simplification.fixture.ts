@@ -78,6 +78,21 @@ export function others(other: { a?: number }) {
   return [o, other] as const;
 }
 
+// POSITIVE: an empty return ends a setter as needlessly as a function
+export class Box {
+  private v = 0;
+  set value(n: number) {
+    this.v = n;
+    return; // EXPECT: simplification
+  }
+}
+
+// NEGATIVE: another return yields a value, so noImplicitReturns needs the empty one
+export function maybe(c: boolean): number | undefined {
+  if (c) return 1;
+  return;
+}
+
 // NEGATIVE: no else, single return
 export function clean(x: number) {
   if (x > 0) return 1;

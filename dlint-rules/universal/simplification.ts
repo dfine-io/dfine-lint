@@ -4,6 +4,13 @@
 import ts from "typescript";
 import { defineRule, isSameReference } from "@dfine-io-gmbh/dlint";
 
+// A return with a value in the body's own scope; a nested function form returns for itself
+function returnsValue(body: ts.Block): boolean {
+  const walk = (n: ts.Node): boolean =>
+    (ts.isReturnStatement(n) && !!n.expression) || (!ts.isFunctionLike(n) && (ts.forEachChild(n, walk) ?? false));
+  return ts.forEachChild(body, walk) ?? false;
+}
+
 export default defineRule({
   meta: {
     category: "quality",
@@ -29,14 +36,13 @@ export default defineRule({
       // Redundant continue/return at block end
       if (ts.isBlock(node) && node.statements.length > 0) {
         const last = node.statements[node.statements.length - 1];
-        if (last && ts.isContinueStatement(last) && !last.label && node.parent &&
+        if (last && ts.isContinueStatement(last) && !last.label &&
             (ts.isForStatement(node.parent) || ts.isForInStatement(node.parent) || ts.isForOfStatement(node.parent) ||
               ts.isWhileStatement(node.parent) || ts.isDoStatement(node.parent))) {
           ctx.reportAt(last, "Remove continue at end of loop block", { action: "remove-redundant-continue", pattern: "Delete continue at loop body end", fix: ctx.deleteNode(last) });
         }
-        if (last && ts.isReturnStatement(last) && !last.expression && node.parent &&
-            (ts.isFunctionDeclaration(node.parent) || ts.isMethodDeclaration(node.parent) ||
-              ts.isArrowFunction(node.parent) || ts.isFunctionExpression(node.parent))) {
+        // An empty return ends every function form needlessly, unless another return yields a value: noImplicitReturns needs it
+        if (last && ts.isReturnStatement(last) && !last.expression && ts.isFunctionLike(node.parent) && !returnsValue(node)) {
           ctx.reportAt(last, "Delete empty return at function end", { action: "remove-redundant-return", pattern: "Remove empty return statement", fix: ctx.deleteNode(last) });
         }
       }

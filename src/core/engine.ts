@@ -1,7 +1,9 @@
 import { join } from "node:path";
-import { createProgram } from "./program.js";
+import { buildProgram } from "./program.js";
+import type { BuiltProgram } from "./program.js";
 import { buildReferenceIndex } from "./reference-index.js";
 import { collectFiles } from "./scanner.js";
+import { createOptionReader } from "../helpers/option-reader.js";
 import type {
   CliOptions,
   LintResult,
@@ -10,14 +12,33 @@ import type {
   RuleDefinition,
   DlintConfig,
   LintTimings,
+  ReferenceIndex,
 } from "../types.js";
 import type { SeverityPolicy } from "../config/severity.js";
+
+// A ReferenceIndex that runs `build` on its first read, so a run whose rules never read it never pays the walk
+function lazyReferenceIndex(build: () => ReferenceIndex): ReferenceIndex {
+  let index: ReferenceIndex | undefined;
+  const read = (): ReferenceIndex => (index ??= build());
+  return {
+    get size() { return read().size; },
+    get: (key) => read().get(key),
+    has: (key) => read().has(key),
+    forEach: (callback, thisArg) => read().forEach(callback, thisArg),
+    entries: () => read().entries(),
+    keys: () => read().keys(),
+    values: () => read().values(),
+    [Symbol.iterator]: () => read()[Symbol.iterator](),
+  };
+}
 
 export function lint(
   opts: CliOptions,
   allRules: readonly RuleDefinition[],
   config: DlintConfig,
   severity: SeverityPolicy,
+  // A run that extracts as well passes the program it built, so it is built once
+  sharedProgram?: BuiltProgram,
 ): LintResult {
   const start = performance.now();
   const diagnostics: Diagnostic[] = [];
@@ -25,9 +46,11 @@ export function lint(
   const files = collectFiles(opts, config);
   const filesAt = performance.now();
 
-  const { program, saveBuildInfo } = createProgram(opts.path, config.tsconfig);
+  const { program, buildMs } = sharedProgram ?? buildProgram(opts.path, config.tsconfig);
   const checker = program.getTypeChecker();
   const programAt = performance.now();
+  // A shared build ran before this call, and its time still counts, so the total compares with a lint-only run
+  const sharedBuildMs = sharedProgram?.buildMs ?? 0;
   // The checker works lazily; under --benchmark it checks the files up front, so no rule carries that cost
   if (opts.benchmark) {
     for (const relPath of files) {
@@ -36,14 +59,25 @@ export function lint(
     }
   }
   const typesAt = performance.now();
-  const referenceIndex = buildReferenceIndex(program, checker);
-  const referencesAt = performance.now();
+  // The index walks every identifier of the project, so it is built when the first rule reads it
+  let referencesMs = 0;
+  const referenceIndex = lazyReferenceIndex(() => {
+    const from = performance.now();
+    const index = buildReferenceIndex(program, checker);
+    referencesMs = performance.now() - from;
+    return index;
+  });
   const referencesDir = config.referencesDir ?? ".dlint/references";
 
-  const rules =
+  const selected =
     opts.rules.length > 0
       ? allRules.filter((r) => opts.rules.includes(r.id))
       : allRules;
+  // Each rule's options and their checked readers, built once per run instead of once per file
+  const rules = selected.map((rule) => {
+    const options = config.ruleOptions?.[rule.id] ?? {};
+    return { rule, options, ruleOption: createOptionReader(rule.id, options) };
+  });
 
   let fileCount = 0;
   for (const relPath of files) {
@@ -52,7 +86,7 @@ export function lint(
     if (!sourceFile) continue;
     fileCount++;
 
-    for (const rule of rules) {
+    for (const { rule, options, ruleOption } of rules) {
       if (!severity.runsIn(rule, relPath)) continue;
       const ruleSeverity = severity.of(rule, undefined, relPath);
       // Rules may ask per node, so each sub-check is resolved once per file
@@ -73,36 +107,35 @@ export function lint(
           if (off === undefined) subCheckOff.set(id, (off = severity.of(rule, id, relPath) === "off"));
           return off;
         },
-        options: config.ruleOptions?.[rule.id] ?? {},
+        options,
+        ruleOption,
       } satisfies RuleContext;
       const ruleStart = performance.now();
+      const referencesBefore = referencesMs;
       rule.check(context);
-      ruleMs.set(rule.id, (ruleMs.get(rule.id) ?? 0) + performance.now() - ruleStart);
+      // A lazy index build counts as the references phase, not as the rule that read the index first
+      ruleMs.set(rule.id, (ruleMs.get(rule.id) ?? 0) + performance.now() - ruleStart - (referencesMs - referencesBefore));
     }
 
   }
-  const rulesAt = performance.now();
-
-  // Persist incremental build info for next run
-  saveBuildInfo();
   const endAt = performance.now();
   const ms = (from: number, to: number): number => Math.round(to - from);
   const timings = {
-    phases: { files: ms(start, filesAt), program: ms(filesAt, programAt), types: ms(programAt, typesAt), references: ms(typesAt, referencesAt), rules: ms(referencesAt, rulesAt), cache: ms(rulesAt, endAt) },
+    phases: { files: ms(start, filesAt), program: Math.round(buildMs), types: ms(programAt, typesAt), references: Math.round(referencesMs), rules: Math.round(endAt - typesAt - referencesMs), cache: 0 },
     rules: [...ruleMs].map(([ruleId, total]) => ({ ruleId, ms: Math.round(total) })).sort((a, b) => b.ms - a.ms),
   } satisfies LintTimings;
 
   const errorCount = diagnostics.filter((d) => d.severity === "error").length;
-  const checkCount = rules.reduce((sum, r) => sum + (r.meta.subChecks ?? 1), 0);
+  const checkCount = selected.reduce((sum, r) => sum + (r.meta.subChecks ?? 1), 0);
   const fixableCount = diagnostics.filter((d) => !!d.advisory?.fix).length;
   return {
     diagnostics,
     fileCount,
-    ruleCount: rules.length,
+    ruleCount: selected.length,
     checkCount,
     errorCount,
     warningCount: diagnostics.length - errorCount,
-    durationMs: ms(start, endAt),
+    durationMs: Math.round(endAt - start + sharedBuildMs),
     fixableCount,
     ...(opts.benchmark ? { timings } : {}),
   };

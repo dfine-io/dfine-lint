@@ -55,7 +55,7 @@ These constraints need types and cross-file information, so a text-based linter 
 - `no-debug-code`: Catches leftover `debugger` statements before they ship.
 - `no-redundant-zod-parse`: Skips re-validating data that is already typed to the schema.
 - `banned-syntax`: Blocks footguns: `void`, labels, `delete` on variables, global assignment.
-- `syntax`: Nudges to modern JS: `const` over `var`, template strings, object shorthand.
+- `syntax`: Nudges to modern JS: `const` over `var`, template strings, spread and rest syntax, `**`, number and regex literals.
 
 </details>
 
@@ -63,7 +63,7 @@ These constraints need types and cross-file information, so a text-based linter 
 <summary><strong>Type safety</strong>: imprecise types, unsafe casts, <code>any</code> leaks, dropped brands</summary>
 
 - `type-precision`: Nine checks that keep types specific and meaningful instead of vague.
-- `typescript`: Compiler-powered catches: missing null checks, hidden `any`, unsafe index access, shadowed names.
+- `typescript`: Compiler-powered catches: hidden `any`, unsafe index access, shadowed names.
 - `narrow-param-type`: Suggests narrower parameter types when a function uses only part of what it accepts.
 - `unnecessary-type-assertion`: Flags `as T` casts that change nothing because the type already matches.
 - `any-propagation`: Tracks `any` leaking through assignments and returns, eroding safety.
@@ -125,7 +125,7 @@ These constraints need types and cross-file information, so a text-based linter 
 <details>
 <summary><strong>React</strong>: hook violations, effects, client/server boundary, render bugs</summary>
 
-- `react`: React pitfalls: components nested in components, `setState` in effects, race conditions, missing button `type`.
+- `react`: React pitfalls: components nested in components, `setState` in effects, missing button `type`.
 - `rules-of-hooks`: Hooks must run at the top level, never in conditions, loops, or after a return.
 - `exhaustive-deps`: Effect/callback/memo dependency arrays must list every value they use.
 - `effect-cleanup`: Effects that add listeners or timers must clean them up.
@@ -178,9 +178,9 @@ These constraints need types and cross-file information, so a text-based linter 
 <details>
 <summary><strong>Duplication</strong>: copy-paste and complexity</summary>
 
-- `semantic-clone`: Finds functions that do the same thing with a different look (type-equivalent + similar body).
+- `semantic-clone`: Finds functions that do the same thing with a different look (type-equivalent + similar body). It skips the pairs `syntactic-clone` reports, so when you change that rule's `minCloneSimilarity` or `minStatements`, set `minSyntacticThreshold` or `minSyntacticStatements` here to the same value.
 - `syntactic-clone`: Finds near-identical copy-pasted blocks across files.
-- `complexity`: Flags functions that are too deep, too long, or too branchy.
+- `complexity`: Flags functions, methods, getters, setters and constructors that are too deep, too long, or too branchy.
 
 </details>
 
@@ -188,7 +188,7 @@ These constraints need types and cross-file information, so a text-based linter 
 
 `no-secrets` flags hardcoded credentials in string literals: keys for AWS, GitHub, Stripe, Google, Slack, 1Password, Anthropic and dozens more vendors, plus private keys. The [pattern set](assets/secret-patterns.json) is forked from [gitleaks](https://github.com/gitleaks/gitleaks) and keeps only formats that are unambiguous by prefix, with no entropy guessing; formats that are not secrets (ARNs, public or publishable keys, URLs) are dropped. Every pattern uses bounded quantifiers, so matching stays linear and cannot hang on crafted input (ReDoS), even on a 60 KB minified or base64 literal. Each pattern is checked against its own examples when it loads, and all matching happens locally.
 
-**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-child-process`, `no-non-literal-*`) are best-effort checks within one function: they catch direct cases, but not input passed through a helper or a reassignment. Treat both as one layer of defense, not as proof that the code is clean.
+**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-ssrf`, `no-child-process`, `no-non-literal-*`) and the page-param check are best-effort checks within one function. They follow input through destructuring, a local variable's initial value, property reads, casts, templates, `+`, `?:`, `??`, `||`, built-in conversions such as `String(x)`, `url.trim()` or `[x].join()`, `path.join`, `path.resolve`, `path.normalize` and Node's `url` helpers. They do not follow your own helper functions, a package call, `path.basename` (which strips the directories a traversal needs), or a later assignment to a variable. Treat both as one layer of defense, not as proof that the code is clean.
 
 ## HTML report
 
@@ -317,7 +317,7 @@ check(ctx) {
   ctx.sourceFile     // ts.SourceFile: the current file's AST
   ctx.projectRoot    // absolute project root: --path, else the config's directory, else the cwd
   ctx.referenceIndex // which exports are used where (cross-file)
-  ctx.options        // this rule's ruleOptions from the config, read as ctx.options.x ?? DEFAULT
+  ctx.ruleOption     // this rule's ruleOptions, checked: ctx.ruleOption.number("maxDepth", MAX_DEPTH)
   ctx.walk()         // visit every node in the current file
   ctx.reportAt()     // flag a problem at a node; a 4th argument names the sub-check
 }
@@ -336,6 +336,7 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `defineExtractor`           | Create an extractor for cross-rule data collection           |
 | `hasDirective`              | Check file-level directives (`"use server"`, `"use client"`) |
 | `getExportedFunctions`      | Functions exported from this file, export lists included     |
+| `getAllExportedFunctions`   | The same plus a nameless default export, with no `name`      |
 | `isInsideLoop`              | Does it run per loop iteration? Stops at function boundary   |
 | `isNullableType`            | Does the type (or constraint) include `null` or `undefined`? |
 | `hasOwnToString`            | Does the type have its own `toString()`?                     |
@@ -345,13 +346,20 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `isProjectSourceFile`       | Project code: no `.d.ts`, no installed package (workspaces in) |
 | `resolveCallee`             | What a call invokes: symbol, name, lib, package, module, global |
 | `isTypeFromPackage`         | Is the type (or a member or base) declared in that package?  |
+| `isPackageTypeNamed`        | Is the type one of these named types of that package?        |
+| `returnsReactElement`       | Does the function return a React element, as a component does? |
 | `extendsLibType`            | Is the type a lib type such as `Error`, or derived from one? |
 | `classOrInterfaceOf`        | The class or interface a (generic) type instantiates         |
+| `isTypeReference`           | Generic instance like `Promise<T>`, for `getTypeArguments`?  |
+| `isNullishValue`            | Expression always `null` or `undefined`, `void 0` included?  |
 | `isInConditionalBranch`     | Inside an `if`/`else` or ternary branch, not the condition?  |
+| `functionComplexity`        | Depth, cyclomatic and cognitive score, branches, lines of one function |
+| `isFunctionNode`            | Function, arrow or method, no accessor or constructor?       |
 | `isInBooleanContext`        | Is the node in a boolean position?                           |
 | `resolveSymbol`             | Cross-file symbol resolution via TypeChecker                 |
 | `isAssignableTo`            | Structural type compatibility check                          |
 | `unwrapPromiseType`         | Extract `T` from `Promise<T>`                                |
+| `implicitAnyReturnName`     | Name of a function or method that implicitly returns `any`   |
 | `isBuiltinCollection`       | Is it a lib `Array`, `Map`, `Set`, `WeakMap`, `WeakSet` or `Promise`, readonly forms included? |
 | `hasJsDocTag`               | Check JSDoc annotations on declarations                      |
 | `isDbCall`                  | ORM/database call, optionally on a handle from one package   |
@@ -365,11 +373,14 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `isTypeOnlyImport`          | Does an import or re-export pull no runtime value?           |
 | `isWriteTarget`             | Is the expression assigned, incremented or deleted?          |
 | `valueSymbolOf`             | The variable an identifier names, `{ a }` shorthand included |
+| `tracesToParameter`         | Does an expression carry a function parameter's value?       |
+| `tracesToSource`            | Does an expression carry the value of a chosen declaration?  |
 | `isSameReference`           | Do two expressions name the same variable or property?       |
 | `isThenable`                | Does the type have a callable `then`?                        |
 | `tokenizeFile`              | Extract normalized token blocks for clone detection          |
 | `tokenSimilarity`           | Bigram set Jaccard (prefer `tokenBagSimilarity`; goes in 2.0) |
 | `tokenBagSimilarity`        | Bigram Jaccard over multisets: each repeat counts            |
+| `sharesReceiverTypes`       | Common receiver type in two blocks, or one calls no method?  |
 | `collectTypeDeclarations`   | Discover all interfaces and type aliases                     |
 | `collectFunctionSignatures` | Extract function signature fingerprints                      |
 | `memberJaccard`             | Type member similarity score                                 |
@@ -456,6 +467,8 @@ export default {
 
 Each `CONFIG` const maps to a camelCase option key (`MAX_LINES` → `maxLines`, `CONSTANTS_DIR` → `constantsDir`). Options apply across all files and combine freely with `overrides` (severity, file scope) and `groups`.
 
+dlint checks each value against the shape the rule reads. A wrong one stops the run with exit code 2 and names the rule and the key, for example `dlint: ruleOptions["complexity"].maxDepth: expected a number, got '5'`. A list option also takes one value, so `syncIo: "openSync"` reads as `["openSync"]`. The check runs when the rule runs, so a rule that is off or matches no file leaves its options unchecked.
+
 ## CLI
 
 ```
@@ -473,7 +486,8 @@ Scan modes (default: full project):
 Config & target:
   --config <file>               Load this config; rulesDir + tsconfig resolve from its directory,
                                 so one rule set lints app + workers + packages from any cwd
-  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present (default: cwd)
+  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present
+                                (default: the --config file's directory, else cwd)
   --rules <id...>               Only run these rule ids
 
 Output:

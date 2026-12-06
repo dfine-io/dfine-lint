@@ -5,10 +5,10 @@ import ts from "typescript";
 import { getExportedFunctions } from "../core/program.js";
 import { defineExtractor } from "../helpers/define-extractor.js";
 import { isProjectSourceFile, packageOfFile, resolveSymbol } from "../helpers/ast.js";
-import type { FunctionConsumption } from "../types.js";
+import type { CallTarget, FunctionConsumption } from "../extractor-types.js";
 
-function extractCallTargets(checker: ts.TypeChecker, body: ts.Block): { name: string; file: string }[] {
-  const targets: { name: string; file: string }[] = [];
+function extractCallTargets(checker: ts.TypeChecker, body: ts.Block): CallTarget[] {
+  const targets: CallTarget[] = [];
   const seen = new Set<string>();
   function walk(node: ts.Node): void {
     if (ts.isCallExpression(node)) {

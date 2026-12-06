@@ -1,32 +1,29 @@
-// Every exported Server Action with user-constructible object params must call Zod
-// safeParse (or safeParseAsync, validate, validateAsync, as method or z.x) before business logic.
-// Branded IDs, primitives, and library types (Request, Headers) are not user-constructible.
+// An exported Server Action whose params take object data, unknown or any must run zod's safeParse, safeParseAsync,
+// validate or validateAsync on them; branded IDs, primitives and lib types holding only those are safe.
 import ts from "typescript";
 import {
   defineRule,
   hasDirective,
-  getExportedFunctions,
+  getAllExportedFunctions,
+  isTypeReference,
   resolveCallBody,
   resolveCallee,
+  tracesToParameter,
 } from "@dfine-io-gmbh/dlint";
 
 // The checks that report a failure instead of throwing; validate() and validateAsync() exist from zod 4.5
 const SAFE_PARSE_NAMES = new Set(["safeParse", "safeParseAsync", "validate", "validateAsync"]);
 
+// Every primitive kind, template literals (`user-${string}`) and enums included
 const PRIMITIVE_FLAGS =
-  ts.TypeFlags.String |
-  ts.TypeFlags.Number |
-  ts.TypeFlags.Boolean |
-  ts.TypeFlags.BigInt |
-  ts.TypeFlags.Undefined |
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.BigIntLike |
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.ESSymbolLike |
+  ts.TypeFlags.VoidLike |
   ts.TypeFlags.Null |
-  ts.TypeFlags.Void |
-  ts.TypeFlags.Never |
-  ts.TypeFlags.ESSymbol |
-  ts.TypeFlags.StringLiteral |
-  ts.TypeFlags.NumberLiteral |
-  ts.TypeFlags.BooleanLiteral |
-  ts.TypeFlags.BigIntLiteral;
+  ts.TypeFlags.Never;
 
 function isBrandedType(type: ts.Type): boolean {
   if (!type.isIntersection()) return false;
@@ -43,85 +40,85 @@ function isLibraryType(type: ts.Type): boolean {
   return sym.declarations.every((d) => d.getSourceFile().isDeclarationFile);
 }
 
-function isSafeType(type: ts.Type): boolean {
-  if (type.flags & PRIMITIVE_FLAGS) return true;
-  if (isBrandedType(type)) return true;
-  if (isLibraryType(type)) return true;
-  return false;
+// The types a generic lib type carries: Line in Array<Line>, string and Line in Record<string, Line>
+function typeArgumentsOf(type: ts.Type, checker: ts.TypeChecker): readonly ts.Type[] {
+  return isTypeReference(type) ? checker.getTypeArguments(type) : (type.aliasTypeArguments ?? []);
 }
 
-// Check if an object type's properties are all safe (branded, primitive, library)
+// An object type whose fields and index signatures are all safe; a lib container's members are no fields
 function isObjectWithSafeProperties(
   type: ts.Type,
   checker: ts.TypeChecker,
 ): boolean {
-  if (!(type.flags & ts.TypeFlags.Object)) return false;
-  const props = type.getProperties();
-  if (props.length === 0) return true;
-  return props.every((prop) => {
-    const propType = checker.getTypeOfSymbol(prop);
-    return isLeafSafe(propType, checker);
-  });
+  if (!(type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || (isTypeReference(type) && isLibraryType(type))) return false;
+  const members = [
+    ...checker.getPropertiesOfType(type).map((prop) => checker.getTypeOfSymbol(prop)),
+    ...checker.getIndexInfosOfType(type).map((info) => info.type),
+  ];
+  // {} declares nothing and admits any object; a function type carries no data
+  if (members.length === 0) return type.getCallSignatures().length > 0;
+  return members.every((member) => isLeafSafe(member, checker));
 }
 
-// Recursively check if a type is safe — primitives, branded, library, or objects of safe fields
-function isLeafSafe(type: ts.Type, checker: ts.TypeChecker): boolean {
+// Real params nest lib types a few levels; deeper counts as safe, as every lib type did before,
+// so an expanding alias (Deep<T> = T | Deep<T[]>[]), which never meets the same type twice, ends here
+const MAX_TYPE_ARGUMENT_DEPTH = 5;
+
+// Recursively check if a type is safe: primitive, branded, or a lib type whose type arguments are safe
+function isLeafSafe(type: ts.Type, checker: ts.TypeChecker, path: Set<ts.Type> = new Set(), depth = 0): boolean {
+  // A cyclic alias (Json = string | Json[]) meets itself on its own path: safe when its other members are.
+  // Only the path counts, so a type the depth cap cut off is judged again where it sits shallower
+  if (path.has(type)) return true;
+  path.add(type);
   const resolved = checker.getNonNullableType(type);
-  if (resolved.flags & PRIMITIVE_FLAGS) return true;
-  if (isBrandedType(resolved)) return true;
-  if (isLibraryType(resolved)) return true;
-  if (resolved.isUnion())
-    return resolved.types.every((t) => isLeafSafe(t, checker));
-  // Array<safe> is safe
-  if (checker.isArrayType(resolved)) {
-    const typeArgs = checker.getTypeArguments(resolved as ts.TypeReference);
-    return typeArgs.length > 0 && typeArgs.every((t) => isLeafSafe(t, checker));
+  // Array<Line> carries the caller's data, Array<string> and Headers do not
+  const safe = (resolved.flags & PRIMITIVE_FLAGS) !== 0 || isBrandedType(resolved) || (isLibraryType(resolved)
+    ? depth >= MAX_TYPE_ARGUMENT_DEPTH || typeArgumentsOf(resolved, checker).every((t) => isLeafSafe(t, checker, path, depth + 1))
+    : resolved.isUnion() && resolved.types.every((t) => isLeafSafe(t, checker, path, depth)));
+  path.delete(type);
+  return safe;
+}
+
+// A param type the caller can fill with its own object data: unknown or any, any member of a union, a generic through
+// its constraint, where none is unknown
+function isUserData(type: ts.Type, checker: ts.TypeChecker): boolean {
+  if (type.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) return true;
+  if (type.flags & ts.TypeFlags.TypeParameter) {
+    const constraint = checker.getBaseConstraintOfType(type);
+    return constraint === undefined || isUserData(constraint, checker);
   }
-  return false;
+  if (type.isUnion()) return type.types.some((t) => isUserData(t, checker));
+  if (isLeafSafe(type, checker) || isObjectWithSafeProperties(type, checker)) return false;
+  // An object of any shape, the bare object keyword and intersections included
+  return (type.flags & (ts.TypeFlags.Object | ts.TypeFlags.NonPrimitive | ts.TypeFlags.Intersection)) !== 0;
 }
 
-// Does this function have at least one param that is a user-constructible object?
-function hasUserConstructibleParam(
-  params: readonly ts.ParameterDeclaration[],
-  checker: ts.TypeChecker,
-): boolean {
-  return params.some((p) => {
-    const type = checker.getTypeAtLocation(p);
-    if (isSafeType(type)) return false;
-    if (isObjectWithSafeProperties(type, checker)) return false;
-    if (type.isUnion()) {
-      return type.types.some((t) => {
-        if (isSafeType(t)) return false;
-        if (isObjectWithSafeProperties(t, checker)) return false;
-        return true;
-      });
-    }
-    if (type.flags & ts.TypeFlags.Object) return true;
-    return false;
-  });
+// The input reads a parameter somewhere: the param itself, or an object, a call or a template built from it
+function readsParameter(input: ts.Node, checker: ts.TypeChecker): boolean {
+  const visit = (n: ts.Node): boolean => (ts.isIdentifier(n) && tracesToParameter(n, checker)) || (ts.forEachChild(n, visit) ?? false);
+  return visit(input);
 }
 
-// The callee is zod's safeParse, whatever the local name or the receiver's shape
-function isZodSafeParseCall(node: ts.Node, checker: ts.TypeChecker): boolean {
+// zod's safeParse, whatever the local name or the receiver's shape, on input built from a parameter; a check of a
+// constant validates nothing the caller sent
+function isZodSafeParseOfParam(node: ts.Node, checker: ts.TypeChecker): boolean {
   if (!ts.isCallExpression(node)) return false;
   const callee = resolveCallee(node, checker);
-  return callee?.packageName === "zod" && SAFE_PARSE_NAMES.has(callee.name);
+  if (callee?.packageName !== "zod" || !SAFE_PARSE_NAMES.has(callee.name)) return false;
+  // schema.safeParse(x) reads x, the exported z.safeParse(schema, x) its 2nd argument
+  const input = callee.symbol.flags & ts.SymbolFlags.Variable ? node.arguments[1] : node.arguments[0];
+  return input !== undefined && readsParameter(input, checker);
 }
 
 // The body runs one of those zod checks, itself or one call deep in a project helper
 function bodyHasSafeParse(body: ts.Node, checker: ts.TypeChecker, delegate = true): boolean {
-  let found = false;
-  function visit(node: ts.Node): void {
-    if (found) return;
+  // forEachChild stops at the first true
+  const visit = (node: ts.Node): boolean => {
     const helper = delegate && ts.isCallExpression(node) ? resolveCallBody(checker, node) : null;
-    if (isZodSafeParseCall(node, checker) || (helper !== null && bodyHasSafeParse(helper, checker, false))) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(body);
-  return found;
+    if (isZodSafeParseOfParam(node, checker) || (helper !== null && bodyHasSafeParse(helper, checker, false))) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return visit(body);
 }
 
 export default defineRule({
@@ -132,14 +129,15 @@ export default defineRule({
   check(ctx) {
     if (!hasDirective(ctx.sourceFile, "use server")) return;
 
-    for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
-      if (!fn.name || !ts.isIdentifier(fn.name) || !fn.body) continue;
-      if (!hasUserConstructibleParam(fn.parameters, ctx.checker)) continue;
+    // A nameless default export is a Server Action as well
+    for (const fn of getAllExportedFunctions(ctx.sourceFile, ctx.checker)) {
+      if (!fn.body) continue;
+      if (!fn.parameters.some((p) => isUserData(ctx.checker.getTypeAtLocation(p), ctx.checker))) continue;
       if (bodyHasSafeParse(fn.body, ctx.checker)) continue;
 
       ctx.reportAt(
-        fn.name,
-        `Add Zod safeParse or validate to ${fn.name.text} -- params are unsanitized`,
+        fn.name ?? fn.node,
+        `Add Zod safeParse or validate to ${fn.name?.text ?? "the default export"} -- params are unsanitized`,
         {
           action: "add-validation",
           pattern:

@@ -40,12 +40,21 @@ verdict() {
   fi
 }
 
-# island_check <name> <config> <file under tests/> <rule>: lint from ROOT through --config and compare
-# the findings to the file's EXPECT markers.
+# Findings of a dlint JSON report on stdin as <file name>:<line>, sorted bytewise, so a run over several files
+# keeps each finding on its own file
+finding_file_lines() {
+  python3 -c "import json,os,sys; d=json.load(sys.stdin); print(' '.join(sorted('%s:%d' % (os.path.basename(x['file']), x['line']) for x in d.get('diagnostics',[]))))" 2>/dev/null | xargs
+}
+
+# island_check <name> <config> <files under tests/> <rule>: lint from ROOT through --config and compare
+# the findings to the files' EXPECT markers; several files, space-separated, share one run in that order.
 island_check() {
-  local actual
-  actual="$( (cd "$ROOT" && node "$CLI" --config "$2" --rules "$4" --files "$3" --format json --no-error 2>/dev/null) | finding_lines)"
-  verdict "$1" "$(expected_lines "$DIR/$3")" "$actual"
+  local actual expected="" line
+  for f in $3; do
+    for line in $(expected_lines "$DIR/$f"); do expected="$expected $(basename "$f"):$line"; done
+  done
+  actual="$( (cd "$ROOT" && node "$CLI" --config "$2" --rules "$4" --files $3 --format json --no-error 2>/dev/null) | finding_file_lines)"
+  verdict "$1" "$(printf '%s\n' $expected | LC_ALL=C sort | xargs)" "$actual"
 }
 
 # fixtures/variants/ holds a rule's second fixture in the other extension: beside x.fixture.tsx, an
@@ -191,11 +200,14 @@ fi
 # options: prove `ruleOptions` changes a rule's behavior without copying the rule. The 8-line sample
 # trips max-file-lines ONLY because the config sets ruleOptions.max-file-lines.maxLines = 5 (its
 # default 300 would not). max-file-lines is opinionated (off by default) so the group is enabled.
+# effect-cleanup reads a single cleanup name, and semantic-clone with minRouteDistance 3 keeps twins
+# two folders apart that syntactic-clone drops as different routes.
 OPT_CFG="$DIR/options-island.dlint.config.ts"
 OPT_FILE="options-island/src/sample.ts"
 if [ -f "$OPT_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "options" ]; }; then
   island_check options "$OPT_CFG" "$OPT_FILE" max-file-lines
   island_check options:cleanup-map-string "$OPT_CFG" "options-island/src/effect.ts" effect-cleanup
+  island_check options:clone-route "$OPT_CFG" "options-island/src/a/b/orders.ts options-island/src/c/d/invoices.ts" semantic-clone
 fi
 
 # nodup: prove no-duplicate-schema-export's `ignorePaths` option. keep.ts exports Twin (also in
@@ -227,6 +239,17 @@ guard_case() {
 CLI_ISLAND="$DIR/cli-error-island"
 if [ -d "$CLI_ISLAND" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "cli-robustness" ]; }; then
   guard_case cli-robustness 2 "^dlint:" "$CLI_ISLAND"
+fi
+
+# option-shape: a ruleOptions value of the wrong shape stops the run with exit 2 and a `dlint:` line that
+# names the rule and key; a single name stands for a one-element list (findings checked like a fixture).
+OS_ISLAND="$DIR/option-shape-island"
+if [ -d "$OS_ISLAND" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "option-shape" ]; }; then
+  actual="$( (cd "$OS_ISLAND" && DLINT_OPTION_CASE=single node "$CLI" --config "$OS_ISLAND/dlint.config.ts" --rules performance --files src/x.ts --format json --no-error 2>/dev/null) | finding_lines)"
+  verdict option-shape:single "$(expected_lines "$OS_ISLAND/src/x.ts")" "$actual"
+  DLINT_OPTION_CASE=scalar guard_case option-shape:scalar 2 'ruleOptions\["performance"\]\.maxChainDepth: expected a number' "$OS_ISLAND" --rules performance
+  DLINT_OPTION_CASE=element guard_case option-shape:element 2 'ruleOptions\["performance"\]\.syncIo: expected a list of strings' "$OS_ISLAND" --rules performance
+  DLINT_OPTION_CASE=map guard_case option-shape:map 2 'ruleOptions\["effect-cleanup"\]\.cleanupMap: expected a map of names' "$OS_ISLAND" --rules effect-cleanup
 fi
 
 # config-guard: a tsconfig that gives no reliable file set must stop the run with exit 2 and a friendly
@@ -276,7 +299,8 @@ fi
 # sdk-contract: a consumer probe rule reports where SDK helpers answer yes (isInConditionalBranch,
 # isLibDeclaration, isFromPackage), pinning contracts no bundled rule exercises. A second run checks
 # --extract on an exported arrow function: function-tags must not crash and must read its return type,
-# complexity-analysis must count the arrow's own parameter and no helper function, and function-consumption
+# complexity-analysis must count the arrow's own parameter, no helper function and the complexity rule's paths
+# (a ternary counts, ?? does not), and function-consumption
 # must list imported project functions (a default export by its own name) under their file and leave axios out.
 SDK_CFG="$DIR/sdk-contract-island.dlint.config.ts"
 if [ -f "$SDK_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "sdk-contract" ]; }; then
@@ -291,7 +315,7 @@ tag = next((t for t in ex["function-tags"]["items"] if t["functionName"] == "act
 cx = next((c for c in ex["complexity-analysis"]["items"] if c["functionName"] == "act"), None)
 if not tag or tag["returnType"] != "string":
     print("tags:%s" % tag); sys.exit()
-if not cx or cx["parameterCount"] != 1 or cx["helperFunctionCount"] != 0:
+if not cx or cx["parameterCount"] != 1 or cx["helperFunctionCount"] != 0 or cx["cyclomaticComplexity"] != 2:
     print("complexity:%s" % cx); sys.exit()
 fc = next((c for c in ex["function-consumption"]["items"] if c["name"] == "act"), None)
 targets = sorted((t["name"], t["file"].rsplit("/", 1)[-1]) for t in (fc or {}).get("callTargets", []))
@@ -300,6 +324,17 @@ if targets != [("formatAmount", "format.ts"), ("probe", "actions.ts"), ("roundAm
 print("ok")
 ' 2>/dev/null)"
   verdict sdk-contract:extract ok "$ex_verdict"
+  # Regex tags: one at the limits (8 alternatives, 2 quantifiers) runs; one past them (3 quantifiers, also
+  # after literal braces) or one that does not compile stops --extract with exit 2 and the tags error
+  tag_tmp="$(mktemp -d)"; tag_v=""
+  for tag in '^(a|b|c|d|e|f|g|h|i)\\w*\\w*$' '^\\w*\\w*\\w*$' '^a}*}*}*$' '^['; do
+    printf 'export default { include: ["**/*.ts"], tsconfig: "%s", directive: "use server", tags: ["%s"] };\n' \
+      "$DIR/sdk-contract-island/tsconfig.json" "$tag" > "$tag_tmp/dlint.config.ts"
+    (cd "$ROOT" && node "$CLI" --config "$tag_tmp/dlint.config.ts" --path "$DIR" --extract --files sdk-contract-island/src/actions.ts) >/dev/null 2>"$tag_tmp/err"
+    tag_v="$tag_v rc=$?$(grep -qF 'tags: "' "$tag_tmp/err" && echo :tags)"
+  done
+  rm -rf "$tag_tmp"
+  verdict sdk-contract:regex-tags " rc=0 rc=2:tags rc=2:tags rc=2:tags" "$tag_v"
 fi
 # list-rules: `dlint --list-rules` emits the loaded rule set as JSON (id + description) before any
 # file scan or Program build. Five real runs, one verdict: (1) tests/dlint.config.ts enables the
@@ -388,10 +423,17 @@ print("ok")
 fi
 # use-server-island: unnecessary-use-server follows a barrel re-export to the client file, so actions.ts
 # keeps its directive (no finding); orphan.ts has no client caller and must fire, which proves the run is live.
+# The cycle checks lint two files in the order that once let an import cycle decide the second file's answer.
+# The bridge check: an action file only another action file imports never reaches the client and must fire.
 US_CFG="$DIR/use-server-island.dlint.config.ts"
 if [ -f "$US_CFG" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "use-server-island" ]; }; then
   island_check use-server-island:barrel "$US_CFG" "use-server-island/src/actions.ts" unnecessary-use-server
   island_check use-server-island:orphan "$US_CFG" "use-server-island/src/orphan.ts" unnecessary-use-server
+  SO="use-server-island/src/cycle-server-only"
+  island_check use-server-island:cycle-server-only "$US_CFG" "$SO/client1.ts $SO/client2.ts" no-client-server-only-import
+  US="use-server-island/src/cycle-use-server"
+  island_check use-server-island:cycle-use-server "$US_CFG" "$US/s2.ts $US/s1.ts" unnecessary-use-server
+  island_check use-server-island:bridge "$US_CFG" "use-server-island/src/use-server-bridge/track.ts" unnecessary-use-server
 fi
 
 # rule-loading: every bundled rule loads (no "skipped rule", one id per rule file), and a consumer rule

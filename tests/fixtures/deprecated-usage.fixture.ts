@@ -50,3 +50,28 @@ function pick(v: string | number): number {
   return Number(v);
 }
 export const d5 = pick;
+
+// NEGATIVE: the name of a deprecated member, enum member or type declares it and uses nothing
+export type Timings = {
+  /** @deprecated always 0 */
+  cache: number;
+};
+export interface Store {
+  /** @deprecated use load */
+  fetchAll(): void;
+}
+export enum Mode {
+  /** @deprecated use Current */
+  Legacy,
+  Current,
+}
+/** @deprecated use string */
+export type OldName = string;
+
+// POSITIVE: a deprecated value as a parameter default or a class field initializer
+export function withDefault(v = oldValue): number { // EXPECT: deprecated-usage
+  return v;
+}
+export class Holder {
+  value = oldValue; // EXPECT: deprecated-usage
+}

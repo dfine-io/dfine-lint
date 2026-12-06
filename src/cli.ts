@@ -3,16 +3,13 @@ import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { resolve, join, dirname } from "node:path";
-import { lint } from "./core/engine.js";
-import { loadConfig, loadExtractors, loadRules } from "./config/loader.js";
 import { formatTable } from "./formatters/table.js";
 import { formatJson } from "./formatters/json.js";
 import { formatCompact } from "./formatters/compact.js";
 import type { CliOptions, LintResult } from "./types.js";
 
-// Any uncaught error (a malformed tsconfig surfaced by program creation, a rule that throws, etc.)
-// becomes a one-line `dlint:` message with the config-error exit code — never a raw stack trace.
-// The explicit try/catch blocks below still handle known usage/config errors first with tailored text.
+// Any uncaught error (a bad config, a malformed tsconfig, a rule that throws, a rejected top-level await) becomes a
+// one-line `dlint:` message with the config-error exit code, never a raw stack trace
 function die(err: unknown): never {
   process.stderr.write(`dlint: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exit(2);
@@ -20,12 +17,17 @@ function die(err: unknown): never {
 process.on("uncaughtException", die);
 process.on("unhandledRejection", die);
 
+// process.exit drops what a pipe has not taken yet, so a branch that exits awaits its output first
+function writeStdout(text: string): Promise<void> {
+  return new Promise((done, fail) => process.stdout.write(text, (err) => (err ? fail(err) : done())));
+}
+
 // ============================================================================
 // dlint init — scaffold .dlint/rules + dlint.config.ts
 // ============================================================================
 
 if (process.argv[2] === "init") {
-  const projectPath = resolve(process.cwd());
+  const projectPath = process.cwd();
 
   // Universal rules load from the package at runtime — only project-specific rules live in .dlint/rules.
   mkdirSync(join(projectPath, ".dlint", "rules"), { recursive: true });
@@ -89,7 +91,8 @@ Scan modes (default: full project):
 Config & target:
   --config <file>               Load this config; rulesDir + tsconfig resolve from its directory,
                                 so one rule set lints app + workers + packages from any cwd
-  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present (default: cwd)
+  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present
+                                (default: the --config file's directory, else cwd)
   --rules <id...>               Only run these rule ids
 
 Output:
@@ -119,6 +122,13 @@ if (
   process.exit(0);
 }
 
+// These modules load typescript, so init and --help above answer without it
+const [{ lint }, { loadConfig, loadExtractors, loadRules }, { OUTPUT_FORMATS }] = await Promise.all([
+  import("./core/engine.js"),
+  import("./config/loader.js"),
+  import("./core/constants.js"),
+]);
+
 // Collect all non-flag args after a --flag until the next --flag
 function collectValues(argv: readonly string[], flag: string): string[] {
   const values: string[] = [];
@@ -147,7 +157,7 @@ const { values } = (() => {
       args: process.argv.slice(2),
       allowPositionals: true,
       options: {
-        path: { type: "string", default: process.cwd() },
+        path: { type: "string" },
         rules: { type: "string", multiple: true, default: [] },
         files: { type: "string", multiple: true, default: [] },
         config: { type: "string" },
@@ -165,59 +175,54 @@ const { values } = (() => {
       },
     });
   } catch (err) {
-    process.stderr.write(`dlint: ${(err as Error).message.split("\n")[0]}\n\n`);
+    process.stderr.write(`dlint: ${(err instanceof Error ? err.message : String(err)).split("\n")[0]}\n\n`);
     printUsage();
     process.exit(2);
   }
 })();
 
 // --config <file>: paths (rulesDir, tsconfig) resolve relative to the config's directory, not the
-// cwd — so the same config runs from anywhere. Explicit --path still wins as the resolution base.
-const pathExplicit = process.argv.includes("--path");
+// cwd — so the same config runs from anywhere. --path, as `--path x` or `--path=x`, still wins as the base.
 const configFile = values.config ? resolve(values.config) : undefined;
 
-let resolvedPath: string;
-if (pathExplicit) resolvedPath = resolve(values.path ?? process.cwd());
+let resolvedPath = process.cwd();
+if (values.path !== undefined) resolvedPath = resolve(values.path);
 else if (configFile) resolvedPath = dirname(configFile);
-else resolvedPath = resolve(process.cwd());
+
+const isOutputFormat = (value: string): value is CliOptions["format"] => OUTPUT_FORMATS.some((f) => f === value);
+const format = values.format;
+if (!isOutputFormat(format)) {
+  console.error(`Error: Invalid format "${format}".\nUsage: --format <${OUTPUT_FORMATS.join("|")}>`);
+  process.exit(2);
+}
+
+// A typo such as `--file-threshold 3OO` would read as NaN and turn the threshold off unseen
+const fileThreshold = Number(values["file-threshold"]);
+if (!Number.isInteger(fileThreshold) || fileThreshold < 0) {
+  console.error(`Error: Invalid file threshold "${values["file-threshold"]}".\nUsage: --file-threshold <n>, a whole number, 0 turns it off`);
+  process.exit(2);
+}
 
 const opts = {
   path: resolvedPath,
   configPath: configFile,
-  rules: rulesArg.length > 0 ? rulesArg : (values.rules ?? []),
-  files: filesArg.length > 0 ? filesArg : (values.files ?? []),
-  changed: values.changed ?? false,
-  commit: values.commit ?? false,
-  branch: values.branch ?? false,
-  format: (values.format ?? "json") as CliOptions["format"],
-  noError: values["no-error"] ?? false,
-  benchmark: values.benchmark ?? false,
-  fileThreshold: Number(values["file-threshold"] ?? 300),
-  fix: values.fix ?? false,
-  dryRun: values["dry-run"] ?? false,
-  extract: values.extract ?? false,
-  listRules: values["list-rules"] ?? false,
+  rules: rulesArg.length > 0 ? rulesArg : values.rules,
+  files: filesArg.length > 0 ? filesArg : values.files,
+  changed: values.changed,
+  commit: values.commit,
+  branch: values.branch,
+  format,
+  noError: values["no-error"],
+  benchmark: values.benchmark,
+  fileThreshold,
+  fix: values.fix,
+  dryRun: values["dry-run"],
+  extract: values.extract,
+  listRules: values["list-rules"],
 } satisfies CliOptions;
 
-// Validate format
-const validFormats = new Set(["table", "json", "compact", "html"]);
-if (!validFormats.has(opts.format)) {
-  console.error(
-    `Error: Invalid format "${opts.format}".\nUsage: --format <table|json|compact|html>`,
-  );
-  process.exit(2);
-}
-
-const { config, rules, skippedRules, disabledRules, severity } = await (async () => {
-  try {
-    const config = await loadConfig(opts.path, opts.configPath);
-    const { rules, skipped, disabled, severity } = await loadRules(opts.path, config);
-    return { config, rules, skippedRules: skipped, disabledRules: disabled, severity };
-  } catch (err) {
-    process.stderr.write(`dlint: ${(err as Error).message}\n`);
-    process.exit(2);
-  }
-})();
+const config = await loadConfig(opts.path, opts.configPath);
+const { rules, skipped: skippedRules, disabled: disabledRules, severity } = await loadRules(opts.path, config);
 
 // A broken rule never fails the run; report it on stderr so stdout stays a clean report/JSON.
 for (const s of skippedRules) {
@@ -229,7 +234,7 @@ if (opts.listRules) {
   const list = rules
     .map((r) => ({ id: r.id, description: r.meta.description }))
     .sort((a, b) => (a.id < b.id ? -1 : 1));
-  process.stdout.write(JSON.stringify(list, null, 2) + "\n");
+  await writeStdout(JSON.stringify(list, null, 2) + "\n");
   process.exit(0);
 }
 
@@ -251,6 +256,11 @@ if (opts.rules.length > 0) {
   if (off.length > 0 || unknown.length > 0) process.exit(2);
 }
 
+// A run fails on an error finding, unless --no-error
+function failsRun(result: LintResult): boolean {
+  return !opts.noError && result.errorCount > 0;
+}
+
 // --benchmark outside json: total, phases and every rule on stderr, so stdout stays the report
 function writeTimings(result: LintResult): void {
   const t = result.timings;
@@ -262,28 +272,29 @@ function writeTimings(result: LintResult): void {
 
 if (opts.format === "html") {
   if (opts.fix) throw new Error("--fix cannot be combined with --format html: run --fix first, then render the report");
-  const [extractors, { extract }, { formatHtml }] = await Promise.all([
-    loadExtractors(opts.path, config),
-    import("./core/extractor.js"),
-    import("./formatters/html.js"),
-  ]);
-  const extractResult = extract(opts, extractors, config);
-  const lintResult = lint(opts, rules, config, severity);
-  const { html, data } = formatHtml(
-    lintResult,
-    extractResult,
-    rules,
-    opts,
-    extractors,
-  );
+  const [extractors, { extract }, { generateTemplate }, { buildReportData, reportReadsExtractor, projectDisplayName }, { buildProgram }] =
+    await Promise.all([
+      loadExtractors(opts.path, config),
+      import("./core/extractor.js"),
+      import("./formatters/html-template.js"),
+      import("./formatters/html-data.js"),
+      import("./core/program.js"),
+    ]);
+  // An extractor whose items no report section reads is not run
+  const reportExtractors = extractors.filter(reportReadsExtractor);
+  // One program serves the extractors and the rules, as building it is the run's largest fixed cost
+  const builtProgram = buildProgram(opts.path, config.tsconfig);
+  const extractResult = extract(opts, reportExtractors, config, builtProgram);
+  const lintResult = lint(opts, rules, config, severity, builtProgram);
+  const data = buildReportData(lintResult, extractResult, rules, opts.path, reportExtractors);
+  const html = generateTemplate(data);
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");
   const yy = String(now.getFullYear()).slice(2);
   const hh = String(now.getHours()).padStart(2, "0");
   const min = String(now.getMinutes()).padStart(2, "0");
-  const projectName = opts.path.split("/").pop() ?? "dlint";
-  const baseName = `${dd}${mm}${yy}_${hh}h${min}_${projectName}_dlint-report`;
+  const baseName = `${dd}${mm}${yy}_${hh}h${min}_${projectDisplayName(opts.path)}_dlint-report`;
   const reportDir = join(opts.path, ".dlint", "report");
   mkdirSync(reportDir, { recursive: true });
   writeFileSync(join(reportDir, `${baseName}.html`), html);
@@ -291,17 +302,17 @@ if (opts.format === "html") {
     join(reportDir, `${baseName}.json`),
     JSON.stringify(data, null, 2),
   );
-  process.stdout.write(
-    `dlint: report generated → .dlint/report/${baseName}.html\n`,
-  );
+  // extract ran on the shared program, so its line holds the extractors' own time
+  if (opts.benchmark) process.stderr.write(`dlint timing: extract ${extractResult.durationMs}ms\n`);
   writeTimings(lintResult);
-  process.exit(!opts.noError && lintResult.errorCount > 0 ? 1 : 0);
+  await writeStdout(`dlint: report generated → .dlint/report/${baseName}.html\n`);
+  process.exit(failsRun(lintResult) ? 1 : 0);
 }
 
 if (opts.extract) {
   const [extractors, { extract }] = await Promise.all([loadExtractors(opts.path, config), import("./core/extractor.js")]);
   const extractResult = extract(opts, extractors, config);
-  process.stdout.write(JSON.stringify(extractResult, null, 2) + "\n");
+  await writeStdout(JSON.stringify(extractResult, null, 2) + "\n");
   process.exit(0);
 }
 
@@ -359,6 +370,5 @@ if (
   );
 }
 
-if (!opts.noError && result.errorCount > 0) {
-  process.exit(1);
-}
+// An exit code instead of process.exit, so a pipe still receives the whole report
+if (failsRun(result)) process.exitCode = 1;

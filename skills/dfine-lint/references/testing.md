@@ -48,7 +48,8 @@ Applies to a rule or mechanic a flat fixture cannot model - project root, config
 - List `tests/` for the islands - each `<name>-island/` folder holds its own `app/` or `src/`.
 - Add a new island as `tests/<name>-island/` plus `tests/<name>-island.dlint.config.ts` beside it.
 - Call `island_check` in `tests/run.sh` - it lints from the repo root through `--config`.
-- Expect `island_check` to compare the findings to the island file's `EXPECT` markers.
+- Expect `island_check` to compare the findings to the island files' `EXPECT` markers.
+- Pass several files as one quoted argument to lint them in one run, in that order.
 
 ## Done
 

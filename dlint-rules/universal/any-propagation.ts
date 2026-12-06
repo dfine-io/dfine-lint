@@ -1,16 +1,7 @@
-// Prevents `any` type from spreading through assignments, returns, and property access.
-// Flags variable assignment from any-typed expression, untyped returns, and any-typed calls.
-// Exempts catch variables, dynamic imports, and calls on lib or third-party receivers (JSON.parse, Reflect.get).
-// Unchecked any propagation silently disables type safety across the entire call chain.
+// Flags any spreading via assignments, untyped returns (arrow bodies too), member access and calls; catch
+// variables, import() and lib receivers are exempt, and a returned member access on any is reported once.
 import ts from "typescript";
-import { defineRule, isNodeModulesDeclaration } from "@dfine-io-gmbh/dlint";
-
-function isDynamicImport(node: ts.Expression): boolean {
-  return (
-    ts.isCallExpression(node) &&
-    node.expression.kind === ts.SyntaxKind.ImportKeyword
-  );
-}
+import { defineRule, isNodeModulesDeclaration, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -26,9 +17,7 @@ export default defineRule({
 
     function isCatchVariable(node: ts.Node): boolean {
       if (!ts.isIdentifier(node)) return false;
-      const symbol = ctx.checker.getSymbolAtLocation(node);
-      if (!symbol?.declarations?.length) return false;
-      return symbol.declarations.some((d) => ts.isCatchClause(d.parent));
+      return valueSymbolOf(node, ctx.checker)?.declarations?.some((d) => ts.isCatchClause(d.parent)) ?? false;
     }
 
     function isThirdPartyCall(node: ts.Expression): boolean {
@@ -37,6 +26,23 @@ export default defineRule({
       const sym = objType.symbol ?? objType.aliasSymbol;
       // Third-party receivers return any by design; the TS lib (JSON, Reflect) sits under node_modules too
       return !!sym && isNodeModulesDeclaration(sym);
+    }
+
+    // An any value the rule reports: every one but a catch variable
+    function isUnsafeAny(node: ts.Node): boolean {
+      return isAnyType(node) && !isCatchVariable(node);
+    }
+
+    // A member access on any is reported as any-member-access, so its return is not reported again
+    function isAnyMemberAccess(e: ts.PropertyAccessExpression): boolean {
+      return isUnsafeAny(e.expression);
+    }
+
+    // The expression a node returns: a return statement's, or the expression body of an arrow
+    function returnedExpression(node: ts.Node): ts.Expression | undefined {
+      if (ts.isReturnStatement(node)) return node.expression;
+      if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) return node.body;
+      return undefined;
     }
 
     function report(action: string, message: string, node: ts.Node): void {
@@ -51,9 +57,8 @@ export default defineRule({
       if (
         ts.isVariableDeclaration(node) &&
         node.initializer &&
-        !isThirdPartyCall(node.initializer) &&
-        !isCatchVariable(node.initializer) &&
-        isAnyType(node.initializer)
+        isUnsafeAny(node.initializer) &&
+        !isThirdPartyCall(node.initializer)
       ) {
         report(
           "any-assignment",
@@ -62,39 +67,14 @@ export default defineRule({
         );
       }
 
-      if (
-        ts.isReturnStatement(node) &&
-        node.expression &&
-        !isCatchVariable(node.expression) &&
-        isAnyType(node.expression)
-      ) {
-        // Skip: enclosing function has explicit return type annotation (any safely contained)
-        let fnParent: ts.Node | undefined = node.parent;
-        while (
-          fnParent &&
-          !ts.isFunctionDeclaration(fnParent) &&
-          !ts.isArrowFunction(fnParent) &&
-          !ts.isFunctionExpression(fnParent) &&
-          !ts.isMethodDeclaration(fnParent)
-        ) {
-          fnParent = fnParent.parent;
-        }
-        const hasFnReturnType = fnParent && (
-          (ts.isFunctionDeclaration(fnParent) && fnParent.type) ||
-          (ts.isArrowFunction(fnParent) && fnParent.type) ||
-          (ts.isFunctionExpression(fnParent) && fnParent.type) ||
-          (ts.isMethodDeclaration(fnParent) && fnParent.type)
-        );
-        if (!hasFnReturnType) {
-          report("any-return", "Add return type annotation -- returning any propagates unsafety", node.expression);
-        }
+      const returned = returnedExpression(node);
+      if (returned && isUnsafeAny(returned) && !(ts.isPropertyAccessExpression(returned) && isAnyMemberAccess(returned))) {
+        // Skip: an explicit return type contains the any
+        const fn = ts.isArrowFunction(node) ? node : ts.findAncestor(node.parent, ts.isFunctionLike);
+        if (!fn?.type) report("any-return", "Add return type annotation -- returning any propagates unsafety", returned);
       }
 
-      if (
-        ts.isPropertyAccessExpression(node) &&
-        !isCatchVariable(node.expression) &&
-        isAnyType(node.expression)
-      ) {
+      if (ts.isPropertyAccessExpression(node) && isAnyMemberAccess(node)) {
         report(
           "any-member-access",
           `Add type annotation -- unsafe any member access: ${node.expression.getText(ctx.sourceFile).slice(0, 30)}.${node.name.text}`,
@@ -104,10 +84,9 @@ export default defineRule({
 
       if (
         ts.isCallExpression(node) &&
-        isAnyType(node.expression) &&
-        !isCatchVariable(node.expression) &&
-        !isDynamicImport(node) &&
-        !ts.isPropertyAccessExpression(node.expression)
+        !ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.kind !== ts.SyntaxKind.ImportKeyword &&
+        isUnsafeAny(node.expression)
       ) {
         report(
           "any-call",

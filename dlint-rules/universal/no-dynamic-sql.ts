@@ -93,41 +93,35 @@ export default defineRule({
     description: "No db.execute() with dynamic SQL input",
   },
   check(ctx) {
-    const drizzleMethods = (ctx.options.drizzleMethods as readonly string[]) ?? DRIZZLE_METHODS;
+    const drizzleMethods = ctx.ruleOption.strings("drizzleMethods", DRIZZLE_METHODS);
     ctx.walk((node) => {
+      if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== "execute") return;
+      // The argument test is free, so it runs before the type walk to the db handle
+      const [arg] = node.arguments;
+      if (!arg || !isDbCall(node, ctx.checker, drizzleMethods, "drizzle-orm")) return;
+      // Allow: db.execute("SELECT 1") — static string
+      if (ts.isStringLiteral(arg)) return;
+      // Allow: db.execute(sql`...`) — tagged template (Drizzle parameterizes)
+      if (isDrizzleSqlTemplate(arg, ctx.checker)) return;
+      // Allow: db.execute(query) where query is a const sql`...` nothing appends a dynamic span to
+      if (isCleanQuery(arg, ctx.checker, ctx.sourceFile)) return;
+      // Allow: db.execute(ternary ? sql`a` : sql`b`)
       if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === "execute" &&
-        isDbCall(node, ctx.checker, drizzleMethods, "drizzle-orm") &&
-        node.arguments.length > 0
-      ) {
-        const arg = node.arguments[0];
-        if (!arg) return;
-        // Allow: db.execute("SELECT 1") — static string
-        if (ts.isStringLiteral(arg)) return;
-        // Allow: db.execute(sql`...`) — tagged template (Drizzle parameterizes)
-        if (isDrizzleSqlTemplate(arg, ctx.checker)) return;
-        // Allow: db.execute(query) where query is a const sql`...` nothing appends a dynamic span to
-        if (isCleanQuery(arg, ctx.checker, ctx.sourceFile)) return;
-        // Allow: db.execute(ternary ? sql`a` : sql`b`)
-        if (
-          ts.isConditionalExpression(arg) &&
-          isDrizzleSqlTemplate(arg.whenTrue, ctx.checker) &&
-          isDrizzleSqlTemplate(arg.whenFalse, ctx.checker)
-        )
-          return;
-        ctx.reportAt(
-          node,
-          "Replace dynamic db.execute() input with Drizzle query builder -- SQL injection risk",
-          {
-            action: "use-drizzle-api",
-            pattern:
-              "Use Drizzle query builder (db.select/insert/update/delete) instead",
-            reference: "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html",
-          }
-        );
-      }
+        ts.isConditionalExpression(arg) &&
+        isDrizzleSqlTemplate(arg.whenTrue, ctx.checker) &&
+        isDrizzleSqlTemplate(arg.whenFalse, ctx.checker)
+      )
+        return;
+      ctx.reportAt(
+        node,
+        "Replace dynamic db.execute() input with Drizzle query builder -- SQL injection risk",
+        {
+          action: "use-drizzle-api",
+          pattern:
+            "Use Drizzle query builder (db.select/insert/update/delete) instead",
+          reference: "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html",
+        }
+      );
     });
   },
 });

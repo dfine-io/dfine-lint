@@ -31,6 +31,11 @@ export function aliased(cmd: string) {
   runShell(cmd); // EXPECT: no-child-process
 }
 
+// POSITIVE: a lib conversion of the whole command keeps it input
+export function converted(cmd: unknown) {
+  exec(String(cmd)); // EXPECT: no-child-process
+}
+
 // NEGATIVE: static command literal
 export function listing() {
   exec("ls -la");

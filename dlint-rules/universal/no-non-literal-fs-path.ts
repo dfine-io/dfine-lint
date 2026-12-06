@@ -1,9 +1,9 @@
 // Flags fs path APIs called with a parameter-derived path (path-traversal surface).
 // Only the documented path-first fs methods are matched; fd-based methods are excluded.
-// Allows static path literals. Self-contained: resolves the callee into Node's fs module (alias-proof) +
-// inlines parameter-taint.
+// Allows static path literals. Resolves the callee into Node's fs module (alias-proof); parameter taint
+// comes from the SDK.
 import ts from "typescript";
-import { defineRule, resolveCallee } from "@dfine-io-gmbh/dlint";
+import { defineRule, resolveCallee, tracesToParameter } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -24,36 +24,7 @@ export default defineRule({
   },
   check(ctx) {
     const checker = ctx.checker;
-    const fsPathMethods = ctx.options.fsPathMethods ? new Set(ctx.options.fsPathMethods as string[]) : FS_PATH_METHODS;
-
-    function tracesToParameter(node: ts.Node, seen: Set<ts.Node> = new Set()): boolean {
-      if (ts.isIdentifier(node)) {
-        const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
-        if (!decl || seen.has(decl)) return false;
-        if (ts.isParameter(decl)) return true;
-        if (ts.isVariableDeclaration(decl) && decl.initializer) {
-          seen.add(decl);
-          return tracesToParameter(decl.initializer, seen);
-        }
-        return false;
-      }
-      if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
-        return tracesToParameter(node.expression, seen);
-      if (ts.isTemplateExpression(node))
-        return node.templateSpans.some((s) => tracesToParameter(s.expression, seen));
-      if (
-        ts.isBinaryExpression(node) &&
-        node.operatorToken.kind === ts.SyntaxKind.PlusToken
-      )
-        return tracesToParameter(node.left, seen) || tracesToParameter(node.right, seen);
-      if (
-        ts.isParenthesizedExpression(node) ||
-        ts.isAsExpression(node) ||
-        ts.isNonNullExpression(node)
-      )
-        return tracesToParameter(node.expression, seen);
-      return false;
-    }
+    const fsPathMethods = ctx.ruleOption.stringSet("fsPathMethods", FS_PATH_METHODS);
 
     ctx.walk((node) => {
       if (!ts.isCallExpression(node) || node.arguments.length === 0) return;
@@ -61,7 +32,7 @@ export default defineRule({
       if (!callee || !fsPathMethods.has(callee.name)) return;
       if (callee.moduleName !== "fs" && callee.moduleName !== "fs/promises") return;
       const path = node.arguments[0];
-      if (!path || !tracesToParameter(path)) return;
+      if (!path || !tracesToParameter(path, checker)) return;
       ctx.reportAt(
         path,
         `Path traversal: ${callee.name}() with a parameter-derived path — resolve within a fixed base dir or validate against an allowlist`,

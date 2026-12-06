@@ -20,5 +20,14 @@ export function pick(obj: { status: string }): "a" | "b" {
   return "b";
 }
 
+// NEGATIVE: a getter returning the compared property narrows it the same way
+export class Mode {
+  constructor(private readonly raw: string) {}
+  get kind(): "a" | "b" {
+    if (this.raw === "a") return this.raw;
+    return "b";
+  }
+}
+
 // NEGATIVE: empty-string sentinel check
 export const c = status === "";

@@ -17,6 +17,18 @@ export interface Conf { // EXPECT: type-precision
 export const redundantTypeof = typeof s === "string"; // EXPECT: type-precision
 
 export const redundantNull = n !== null; // EXPECT: type-precision
+export const redundantUndefined = n !== undefined; // EXPECT: type-precision
+export const redundantVoid = n !== void 0; // EXPECT: type-precision
+// NEGATIVE: an unconstrained type parameter may be undefined
+export function guardsGeneric<T>(x: T): boolean {
+  return x !== undefined;
+}
+// NEGATIVE: a generic narrowed by a null check (Awaited<T> & ({} | undefined)) may still be undefined
+export async function guardsNarrowedGeneric<T>(fn: () => Promise<T | null>): Promise<T | null> {
+  const data = await fn();
+  if (data === null || data === undefined) return null;
+  return data;
+}
 
 export const cfg: Cfg = { x: 1, y: 2 }; // EXPECT: type-precision
 

@@ -15,7 +15,7 @@ export default defineRule({
     description: `File exceeds maximum line count (${MAX_LINES} LoC)`,
   },
   check(ctx) {
-    const maxLines = (ctx.options.maxLines as number) ?? MAX_LINES;
+    const maxLines = ctx.ruleOption.number("maxLines", MAX_LINES);
     const lineCount = ctx.sourceFile.getLineAndCharacterOfPosition(ctx.sourceFile.getEnd()).line + 1;
     if (lineCount <= maxLines) return;
     ctx.reportAt(

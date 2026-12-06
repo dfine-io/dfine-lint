@@ -11,10 +11,24 @@ export const a2 = anyVal.foo; // EXPECT: any-propagation // EXPECT: any-propagat
 // POSITIVE: call on any-typed identifier (any assignment and any-typed call)
 export const a3 = anyFn(); // EXPECT: any-propagation // EXPECT: any-propagation
 
-// POSITIVE: return of any without an explicit function return type
+// POSITIVE: a named function that returns any, whether or not the typescript rule runs
 export function a4() {
   return anyVal; // EXPECT: any-propagation
 }
+
+// POSITIVE: a returned member access on any is reported once, as the member access
+export const a4b = (r: { v: typeof anyVal }) => r.v.foo; // EXPECT: any-propagation
+
+// POSITIVE: a method call on any (any assignment and any member access; the call itself is not reported)
+export const a5 = anyVal.m(); // EXPECT: any-propagation // EXPECT: any-propagation
+
+// POSITIVE: a named async function infers Promise<any>
+export async function a6() {
+  return anyVal; // EXPECT: any-propagation
+}
+
+// POSITIVE: an arrow's expression body returns any
+export const a7 = () => anyVal; // EXPECT: any-propagation
 
 // NEGATIVE: JSON.parse is exempt (boundary)
 export const n1 = JSON.parse("{}");
@@ -34,12 +48,25 @@ export const n4 = Reflect.get({}, "x");
 // NEGATIVE: any lib receiver that returns any by design is exempt, not only JSON and Reflect.get
 export const n6 = Reflect.apply(Math.max, undefined, [1, 2]);
 
-// NEGATIVE: catch variable is exempt from any-assignment
-export function n5(): string {
+// NEGATIVE: a catch variable typed any is exempt in all four checks (assignment, member access, call, return)
+export function n7() {
   try {
-    return "ok";
-  } catch (e) {
-    const c = e;
-    return typeof c === "string" ? c : "err";
+    return 1;
+  } catch (e: any) {
+    const copy = e;
+    void copy;
+    void e.message;
+    e();
+    return e;
   }
 }
+
+// NEGATIVE: a getter's return type contains the any
+export class N9 {
+  get v(): number {
+    return anyVal;
+  }
+}
+
+// NEGATIVE: a dynamic import() is no any-typed call
+export const n8 = import("./any-propagation.fixture");

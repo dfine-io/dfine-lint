@@ -20,7 +20,7 @@ export default defineRule({
     description: "No string-as-code in eval/setTimeout/setInterval/Function (implied eval)",
   },
   check(ctx) {
-    const evalFunctions = ctx.options.evalFunctions ? new Set(ctx.options.evalFunctions as string[]) : EVAL_FUNCTIONS;
+    const evalFunctions = ctx.ruleOption.stringSet("evalFunctions", EVAL_FUNCTIONS);
     // Function by its FunctionConstructor type: Function, globalThis.Function and const F = Function alike
     const isFunctionCtor = (callee: ts.Expression): boolean =>
       extendsLibType(ctx.checker.getTypeAtLocation(callee), ctx.checker, ["FunctionConstructor"]);
@@ -29,7 +29,9 @@ export default defineRule({
         // eval, window.setTimeout or globalThis.eval: the lib global, however it is reached
         const callee = resolveCallee(node, ctx.checker);
         const isEval = !!callee?.lib && evalFunctions.has(callee.name);
-        if (!isEval && !isFunctionCtor(node.expression)) return;
+        // A callee declared as a function or method is never the Function constructor, so its type query is skipped
+        const declaredFunction = ts.isFunctionLike(callee?.symbol.valueDeclaration);
+        if (!isEval && (declaredFunction || !isFunctionCtor(node.expression))) return;
         const codeArg = node.arguments[0];
         if (!codeArg) return;
         const type = ctx.checker.getTypeAtLocation(codeArg);

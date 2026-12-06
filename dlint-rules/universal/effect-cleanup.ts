@@ -74,8 +74,8 @@ function getCleanupCalls(callback: ts.ArrowFunction | ts.FunctionExpression, cle
     if (ts.isReturnStatement(node) && node.expression) {
       found.push(...findCalls(node.expression, cleanupNames, checker, true));
     }
-    // Don't descend into nested functions
-    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) return;
+    // Don't descend into nested functions, object methods and accessors included
+    if (ts.isFunctionLike(node)) return;
     ts.forEachChild(node, scanForReturns);
   }
   scanForReturns(callback.body);
@@ -88,11 +88,7 @@ export default defineRule({
     description: "useEffect cleanup for addEventListener/setInterval",
   },
   check(ctx) {
-    // A project option may still map a method to one name instead of a list
-    const option = ctx.options.cleanupMap as Record<string, string | readonly string[]> | undefined;
-    const cleanupMap: Record<string, readonly string[]> = option
-      ? Object.fromEntries(Object.entries(option).map(([setup, undo]) => [setup, typeof undo === "string" ? [undo] : undo]))
-      : CLEANUP_MAP;
+    const cleanupMap = ctx.ruleOption.stringLists("cleanupMap", CLEANUP_MAP);
     const setupNames = new Set(Object.keys(cleanupMap));
     const cleanupNames = new Set(Object.values(cleanupMap).flat());
 

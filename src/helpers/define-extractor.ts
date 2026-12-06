@@ -1,17 +1,13 @@
-import type { ExtractorDefinition, ExtractorContext, DashboardAdapter } from "../types.js";
+import type { ExtractorDefinition, ExtractorContext, DashboardAdapter } from "../extractor-types.js";
 
-interface DefineExtractorOptions<T> {
+type DefineExtractorOptions<T> = {
   id: string;
   name: string;
   extract: (ctx: ExtractorContext) => T[];
   dashboard?: DashboardAdapter<T>;
-}
+};
 
+// The type parameter ties extract's items to the dashboard; the definition erases both to unknown
 export function defineExtractor<T>(opts: DefineExtractorOptions<T>): ExtractorDefinition {
-  return {
-    id: opts.id,
-    name: opts.name,
-    extract: opts.extract,
-    dashboard: opts.dashboard,
-  };
+  return opts;
 }

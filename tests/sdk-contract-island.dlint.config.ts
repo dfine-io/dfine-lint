@@ -7,6 +7,7 @@ export default {
   bundledRules: false,
   rulesDir: "sdk-contract-island/consumer-rules",
   severity: "error",
+  ruleOptions: { "sdk-contract-probe": { probeLimit: 3 } },
   include: ["**/*.ts"],
   exclude: ["node_modules"],
   tsconfig: "sdk-contract-island/tsconfig.json",

@@ -41,6 +41,9 @@ export const n1 = (n === 1);
 
 // NEGATIVE: == null is exempt (nullish intent)
 export const n2 = (s == null);
+// NEGATIVE: a value that is always null carries the same intent
+const nothing = null;
+export const n2b = (s == nothing);
 
 // NEGATIVE: +x where x is already number
 export const n3 = +n;

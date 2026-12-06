@@ -6,9 +6,11 @@
 import ts from "typescript";
 import {
   defineRule,
+  isFunctionNode,
   isLibDeclaration,
   isNodeModulesDeclaration,
   isBuiltinCollection,
+  isSameReference,
 } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
@@ -45,26 +47,18 @@ function isCallbackArgument(fn: ts.Node): boolean {
 }
 
 function collectUsedProps(
-  paramSymbol: ts.Symbol,
+  param: ts.Identifier,
   checker: ts.TypeChecker,
   node: ts.Node,
   used: Set<string>
 ): void {
-  if (
-    ts.isPropertyAccessExpression(node) &&
-    ts.isIdentifier(node.expression)
-  ) {
-    const sym = checker.getSymbolAtLocation(node.expression);
-    if (sym === paramSymbol) used.add(node.name.text);
-  }
+  if (ts.isPropertyAccessExpression(node) && isSameReference(node.expression, param, checker)) used.add(node.name.text);
   if (
     ts.isVariableDeclaration(node) &&
     ts.isObjectBindingPattern(node.name) &&
-    node.initializer &&
-    ts.isIdentifier(node.initializer)
+    node.initializer
   ) {
-    const sym = checker.getSymbolAtLocation(node.initializer);
-    if (sym === paramSymbol) {
+    if (isSameReference(node.initializer, param, checker)) {
       for (const el of node.name.elements) {
         if (ts.isBindingElement(el) && !el.dotDotDotToken && ts.isIdentifier(el.name)) {
           used.add(
@@ -77,65 +71,33 @@ function collectUsedProps(
     }
   }
   ts.forEachChild(node, (child) =>
-    collectUsedProps(paramSymbol, checker, child, used)
+    collectUsedProps(param, checker, child, used)
   );
 }
 
 function isPassedThrough(
-  paramSymbol: ts.Symbol,
+  param: ts.Identifier,
   checker: ts.TypeChecker,
   body: ts.Node
 ): boolean {
-  let passed = false;
-  function check(node: ts.Node): void {
-    if (passed) return;
-    // Array/call spread: ...param
-    if (
-      ts.isSpreadElement(node) &&
-      ts.isIdentifier(node.expression)
-    ) {
-      const sym = checker.getSymbolAtLocation(node.expression);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
-    // Object spread: {...param}
-    if (
-      ts.isSpreadAssignment(node) &&
-      ts.isIdentifier(node.expression)
-    ) {
-      const sym = checker.getSymbolAtLocation(node.expression);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
+  // The parameter itself, read by name
+  const isParam = (expr: ts.Expression | undefined): boolean => !!expr && isSameReference(expr, param, checker);
+  // forEachChild stops at the first true
+  const check = (node: ts.Node): boolean => {
+    // Spread: [...param], fn(...param), {...param}
+    if ((ts.isSpreadElement(node) || ts.isSpreadAssignment(node)) && isParam(node.expression)) return true;
     // Return: return param (full object leaves function)
-    if (
-      ts.isReturnStatement(node) && node.expression &&
-      ts.isIdentifier(node.expression)
-    ) {
-      const sym = checker.getSymbolAtLocation(node.expression);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
+    if (ts.isReturnStatement(node) && isParam(node.expression)) return true;
     // Destructuring with rest: const { a, ...rest } = param (rest captures all remaining props)
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isObjectBindingPattern(node.name) &&
-      node.initializer && ts.isIdentifier(node.initializer) &&
-      node.name.elements.some((el) => ts.isBindingElement(el) && el.dotDotDotToken)
-    ) {
-      const sym = checker.getSymbolAtLocation(node.initializer);
-      if (sym === paramSymbol) { passed = true; return; }
-    }
+      ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && isParam(node.initializer) &&
+      node.name.elements.some((el) => el.dotDotDotToken)
+    ) return true;
     // Call argument: fn(param)
-    if (ts.isCallExpression(node)) {
-      for (const arg of node.arguments) {
-        if (ts.isIdentifier(arg)) {
-          const sym = checker.getSymbolAtLocation(arg);
-          if (sym === paramSymbol) { passed = true; return; }
-        }
-      }
-    }
-    ts.forEachChild(node, check);
-  }
-  check(body);
-  return passed;
+    if (ts.isCallExpression(node) && node.arguments.some((arg) => isParam(arg))) return true;
+    return ts.forEachChild(node, check) ?? false;
+  };
+  return check(body);
 }
 
 export default defineRule({
@@ -146,17 +108,12 @@ export default defineRule({
     subChecks: 2,
   },
   check(ctx) {
-    const minProperties = (ctx.options.minProperties as number) ?? MIN_PROPERTIES;
-    const usageThreshold = (ctx.options.usageThreshold as number) ?? USAGE_THRESHOLD;
-    const partialPickMaxFields = (ctx.options.partialPickMaxFields as number) ?? PARTIAL_PICK_MAX_FIELDS;
+    const minProperties = ctx.ruleOption.number("minProperties", MIN_PROPERTIES);
+    const usageThreshold = ctx.ruleOption.number("usageThreshold", USAGE_THRESHOLD);
+    const partialPickMaxFields = ctx.ruleOption.number("partialPickMaxFields", PARTIAL_PICK_MAX_FIELDS);
     ctx.walk((node) => {
       if (
-        !(
-          ts.isFunctionDeclaration(node) ||
-          ts.isArrowFunction(node) ||
-          ts.isFunctionExpression(node) ||
-          ts.isMethodDeclaration(node)
-        ) ||
+        !isFunctionNode(node) ||
         !node.body
       )
         return;
@@ -166,10 +123,8 @@ export default defineRule({
 
       for (const param of node.parameters) {
         if (!ts.isIdentifier(param.name)) continue;
-        const paramName = param.name.text;
-
-        const paramSymbol = ctx.checker.getSymbolAtLocation(param.name);
-        if (!paramSymbol) continue;
+        const paramId = param.name;
+        const paramName = paramId.text;
 
         // --- Sub-check 2: partial-type-param ---
         if (
@@ -180,9 +135,9 @@ export default defineRule({
           if (!innerTypeArg) continue;
           const innerType = ctx.checker.getTypeFromTypeNode(innerTypeArg);
           const innerProps = innerType.getProperties();
-          if (innerProps.length > 0 && !isPassedThrough(paramSymbol, ctx.checker, node.body)) {
+          if (innerProps.length > 0 && !isPassedThrough(paramId, ctx.checker, node.body)) {
             const used = new Set<string>();
-            collectUsedProps(paramSymbol, ctx.checker, node.body, used);
+            collectUsedProps(paramId, ctx.checker, node.body, used);
             if (used.size > 0 && used.size <= partialPickMaxFields && used.size < innerProps.length) {
               const inner = innerTypeArg.getText(ctx.sourceFile);
               ctx.reportAt(
@@ -225,7 +180,7 @@ export default defineRule({
         // Skip: branded intersections — array (SortedVersions = T[] & { __brand }) or primitive (HexColor = string & { __brand }).
         // Uses rawType because getApparentType() unwraps `string & {__brand}` to the String object type (loses intersection shape).
         if (rawType.isIntersection()) {
-          const intersectionTypes = (rawType as ts.IntersectionType).types;
+          const intersectionTypes = rawType.types;
           if (intersectionTypes.some((t) => isBuiltinCollection(t, ctx.checker))) continue;
           if (
             intersectionTypes.some(
@@ -237,11 +192,11 @@ export default defineRule({
 
         const allProps = paramType.getProperties();
         if (allProps.length < minProperties) continue;
-        if (isPassedThrough(paramSymbol, ctx.checker, node.body))
+        if (isPassedThrough(paramId, ctx.checker, node.body))
           continue;
 
         const usedProps = new Set<string>();
-        collectUsedProps(paramSymbol, ctx.checker, node.body, usedProps);
+        collectUsedProps(paramId, ctx.checker, node.body, usedProps);
         const ratio = usedProps.size / allProps.length;
         if (ratio < usageThreshold && usedProps.size > 0) {
           ctx.reportAt(

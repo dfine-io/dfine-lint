@@ -23,6 +23,11 @@ export function load(mod: string) {
   return require(mod); // EXPECT: no-non-literal-require
 }
 
+// POSITIVE: a lib conversion of the whole specifier keeps it input
+export function converted(mod: unknown) {
+  return require(String(mod)); // EXPECT: no-non-literal-require
+}
+
 // NEGATIVE: static import specifier (a real, resolvable module)
 export async function staticImport() {
   return import("path");

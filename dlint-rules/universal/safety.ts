@@ -1,8 +1,7 @@
-// Detects safety issues: unchecked optional chaining results, nullish coalescing
-// with non-nullable types, and unsafe type narrowing patterns.
-// Safety issues compile but can cause runtime null/undefined errors.
+// Code that compiles but fails at runtime: constructor returns, async or returning promise executors, optional chains
+// in arithmetic, lost updates across await, parseInt without radix, unchanging loop conditions, non-Error rejections.
 import ts from "typescript";
-import { defineRule, isLibDeclaration, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isNullableType, isWriteTarget, resolveCallee, unwrapPromiseType, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -11,8 +10,8 @@ const ARRAY_CALLBACK_METHODS_REQUIRING_RETURN = new Set(["map", "filter", "find"
 // ===========================================================================
 
 // The executor's second parameter rejects, whatever it is called: new Promise((res, fail) => fail("x"))
-function isPromiseRejectParam(id: ts.Identifier, checker: ts.TypeChecker): boolean {
-  const sym = checker.getSymbolAtLocation(id);
+// It takes the callee symbol resolveCallee already found; a parameter is never an alias
+function isPromiseRejectParam(sym: ts.Symbol | undefined, checker: ts.TypeChecker): boolean {
   if (!sym?.valueDeclaration || !ts.isParameter(sym.valueDeclaration)) return false;
   const fn = sym.valueDeclaration.parent;
   if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
@@ -27,11 +26,11 @@ function isPromiseRejectParam(id: ts.Identifier, checker: ts.TypeChecker): boole
 export default defineRule({
   meta: {
     category: "quality",
-    description: "Safety patterns: constructor-return, promise-executor, atomic-updates, radix",
+    description: "Runtime: constructor-return, promise-executor, ?. math, lost update, radix, loop-condition, rejection, callback-return",
     subChecks: 9,
   },
   check(ctx) {
-    const arrayCallbackMethods = ctx.options.arrayCallbackMethods ? new Set(ctx.options.arrayCallbackMethods as string[]) : ARRAY_CALLBACK_METHODS_REQUIRING_RETURN;
+    const arrayCallbackMethods = ctx.ruleOption.stringSet("arrayCallbackMethods", ARRAY_CALLBACK_METHODS_REQUIRING_RETURN);
 
     ctx.walk((node) => {
       const callee = ts.isCallExpression(node) || ts.isNewExpression(node) ? resolveCallee(node, ctx.checker) : undefined;
@@ -65,34 +64,18 @@ export default defineRule({
       }
 
       // 3. no-unsafe-optional-chaining — ?. in arithmetic where result is nullable (TypeChecker-verified)
-      if (ts.isBinaryExpression(node)) {
-        const isArithmetic = node.operatorToken.kind >= ts.SyntaxKind.PlusToken &&
-          node.operatorToken.kind <= ts.SyntaxKind.PercentToken;
-        const isUnsafeOptionalChain = (n: ts.Node): boolean => {
-          if (ts.isPropertyAccessExpression(n) && n.questionDotToken) return true;
-          if (ts.isCallExpression(n) && n.questionDotToken) return true;
-          if (ts.isElementAccessExpression(n) && n.questionDotToken) return true;
-          return false;
-        };
-        const checkSide = (n: ts.Node): void => {
-          if (!isUnsafeOptionalChain(n)) return;
-          const sideType = ctx.checker.getTypeAtLocation(n);
-          if (sideType.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) {
-            ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
-              action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
-            });
-            return;
-          }
-          if (sideType.isUnion() && sideType.types.some(t => t.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null))) {
-            ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
-              action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
-            });
-          }
-        };
-        // = and == are no arithmetic: only this check skips them, require-atomic-updates below still runs
-        if (isArithmetic) {
-          checkSide(node.left);
-          checkSide(node.right);
+      // = and == are no arithmetic: only this check skips them, require-atomic-updates below still runs
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.PlusToken && node.operatorToken.kind <= ts.SyntaxKind.PercentToken) {
+        // Every link of a chain, a?.b.c and (a?.b) included; a non-null link (a?.b!) fails the type test
+        const nullableChain = [node.left, node.right].some((side) => {
+          let operand: ts.Expression = side;
+          while (ts.isParenthesizedExpression(operand)) operand = operand.expression;
+          return ts.isOptionalChain(operand) && isNullableType(ctx.checker.getTypeAtLocation(operand));
+        });
+        if (nullableChain) {
+          ctx.reportAt(node, "Add null check before arithmetic -- optional chain may produce undefined", {
+            action: "add-nullcheck", pattern: "Check for undefined before arithmetic operation",
+          });
         }
       }
 
@@ -119,19 +102,14 @@ export default defineRule({
       }
 
       // 7. no-unmodified-loop-condition — loop condition variable never changes
-      if ((ts.isWhileStatement(node) || ts.isDoStatement(node)) && node.expression) {
+      if (ts.isWhileStatement(node) || ts.isDoStatement(node)) {
         if (!ts.isIdentifier(node.expression)) return;
         const condSym = ctx.checker.getSymbolAtLocation(node.expression);
         if (!condSym) return;
-        let modified = false;
-        function checkModification(n: ts.Node): void {
-          if (modified) return;
-          // A write only: assignment, ++/--, destructuring or a for-in/of head; a comparison or !x reads
-          if (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === condSym) { modified = true; return; }
-          ts.forEachChild(n, checkModification);
-        }
-        checkModification(node.statement);
-        if (!modified) {
+        // A write only: assignment, ++/--, destructuring or a for-in/of head; a comparison or !x reads
+        const isModified = (n: ts.Node): boolean =>
+          (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === condSym) || (ts.forEachChild(n, isModified) ?? false);
+        if (!isModified(node.statement)) {
           ctx.reportAt(node.expression, "Update loop condition variable inside loop body -- currently never modified", {
             action: "fix-loop", pattern: "Ensure loop variable is updated or use a different exit condition",
           });
@@ -139,12 +117,10 @@ export default defineRule({
       }
 
       // 8. prefer-promise-reject-errors — reject() with non-Error argument
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.arguments.length > 0 &&
-          isPromiseRejectParam(node.expression, ctx.checker)) {
-        const arg = node.arguments[0];
-        if (!arg) return;
-        if (ts.isStringLiteral(arg) || ts.isNumericLiteral(arg) || ts.isTemplateExpression(arg) ||
-            ts.isNoSubstitutionTemplateLiteral(arg)) {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && isPromiseRejectParam(callee?.symbol, ctx.checker)) {
+        const [arg] = node.arguments;
+        if (arg && (ts.isStringLiteral(arg) || ts.isNumericLiteral(arg) || ts.isTemplateExpression(arg) ||
+            ts.isNoSubstitutionTemplateLiteral(arg))) {
           ctx.reportAt(node, "Use Error object in Promise.reject()", {
             action: "wrap-error", pattern: "reject(new Error('message')) instead of reject('message')",
           });
@@ -156,15 +132,12 @@ export default defineRule({
         // A lib array method only: Bus.map(cb) on a project class expects no return value
         if (!callee?.lib || !arrayCallbackMethods.has(callee.name)) return;
         const method = callee.name;
-        if (node.arguments.length === 0) return;
         const callback = node.arguments[0];
         if (!callback) return;
         if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return;
         if (!ts.isBlock(callback.body)) return;
-        const hasReturn = hasNestedReturn(callback.body);
-        // Async callback returning Promise<void> — intentional void for Promise collection
-        if (!hasReturn && isAsyncVoidCallback(callback, ctx.checker)) return;
-        if (hasReturn) return;
+        // An async callback returning Promise<void> is an intentional void for Promise collection
+        if (hasNestedReturn(callback.body) || isAsyncVoidCallback(callback, ctx.checker)) return;
         ctx.reportAt(callback, `Array.${method}() callback must return a value`, {
           action: "add-return", pattern: `arr.${method}(x => { return ...; })`,
         });
@@ -179,26 +152,14 @@ function isAsyncVoidCallback(callback: ts.ArrowFunction | ts.FunctionExpression,
   const sigs = checker.getTypeAtLocation(callback).getCallSignatures();
   const sig0 = sigs[0];
   if (!sig0) return false;
-  const returnType = checker.getReturnTypeOfSignature(sig0);
-  if (!(returnType.flags & ts.TypeFlags.Object)) return false;
-  if (!((returnType as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference)) return false;
-  const typeRef = returnType as ts.TypeReference;
-  if (!typeRef.target.symbol || !isLibDeclaration(typeRef.target.symbol)) return false;
-  const typeArgs = checker.getTypeArguments(typeRef);
-  const firstArg = typeArgs[0];
-  return typeArgs.length === 1 && firstArg !== undefined && !!(firstArg.flags & ts.TypeFlags.Void);
+  // An async function always returns the lib Promise, so its awaited type is the declared result
+  return (unwrapPromiseType(checker.getReturnTypeOfSignature(sig0), checker).flags & ts.TypeFlags.Void) !== 0;
 }
 
 function hasNestedReturn(block: ts.Block): boolean {
-  let found = false;
-  function walk(n: ts.Node): void {
-    if (found) return;
-    if (ts.isReturnStatement(n)) { found = true; return; }
-    if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) return;
-    ts.forEachChild(n, walk);
-  }
-  ts.forEachChild(block, walk);
-  return found;
+  // A nested function form returns for itself, object methods and accessors too; forEachChild stops at the first true
+  const walk = (n: ts.Node): boolean => ts.isReturnStatement(n) || (!ts.isFunctionLike(n) && (ts.forEachChild(n, walk) ?? false));
+  return ts.forEachChild(block, walk) ?? false;
 }
 
 // True when the symbol is read before the last await of the expression resumes; nested functions run later

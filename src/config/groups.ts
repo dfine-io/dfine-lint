@@ -51,7 +51,6 @@ const BUILTIN_GROUPS: RuleGroup[] = [
       "typescript:no-explicit-any",
       "typescript:no-non-null-assertion",
       "typescript:no-inferrable-types",
-      "typescript:null-check",
       "typescript:unsafe-index",
       "no-implicit-coercion:plus-coercion",
       "no-implicit-coercion:string-concat",

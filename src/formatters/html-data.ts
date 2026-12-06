@@ -1,83 +1,104 @@
-import type {
-  LintResult,
-  ExtractResult,
-  RuleDefinition,
-  ExtractorDefinition,
-  DashboardAdapter,
-  FunctionTag,
-  GapSeverity,
-  Severity,
-} from "../types.js";
+import type { LintResult, RuleDefinition, Severity } from "../types.js";
+import type { ExtractResult, ExtractorDefinition, DashboardAdapter, FunctionTag, GapSeverity } from "../extractor-types.js";
+import { basename } from "node:path";
+import { FUNCTION_TAGS_EXTRACTOR_ID, GAP_SEVERITIES } from "../core/constants.js";
 
 // === ReportData: typed bridge Node.js → Browser ===
 
-export interface ScoreCard {
+export type ScoreCard = {
   label: string;
   value: number;
   total: number;
   pct: number;
   source: string;
+};
+
+// A score card for value out of total, its percent with one decimal; an empty total counts as fully clean
+function scoreCard(label: string, value: number, total: number, source: string): ScoreCard {
+  return { label, value, total, pct: total > 0 ? Math.round((value / total) * 1000) / 10 : 100, source };
 }
 
-export interface GapItem {
+export type GapItem = {
   action: string;
   file: string;
   issue: string;
   severity: GapSeverity;
   fixHint: string;
   reference: string;
-}
+};
 
-interface PromptBlock {
+type PromptBlock = {
   id: string;
   title: string;
   gapCount: number;
   prompt: string;
-}
-export interface FindingGroup {
+};
+export type FindingGroup = {
   ruleId: string;
   category: string;
   description: string;
   count: number;
   isWarningOnly: boolean;
-}
+};
 
-export interface ReportData {
-  meta: { generatedAt: string; projectPath: string };
+export type ReportData = {
+  meta: ReportMeta;
   scores: ScoreCard[];
   findingsByRule: FindingGroup[];
   findingsByFile: FileFindings[];
   gaps: GapItem[];
   prompts: PromptBlock[];
-  summary: {
-    files: number;
-    rules: number;
-    findings: number;
-    actions: number;
-    fixable: number;
-  };
-}
+  summary: ReportSummary;
+};
 
-interface FileFinding {
+type ReportMeta = { generatedAt: string; projectPath: string };
+
+export type ReportSummary = {
+  files: number;
+  rules: number;
+  findings: number;
+  // Exported functions in files with the configured directive; the key stays, as the report's .json sibling is output
+  actions: number;
+  fixable: number;
+  categories: number;
+};
+
+type FileFinding = {
   rule: string;
   category: string;
   severity: Severity;
   message: string;
   line: number;
-}
+};
 
-export interface FileFindings {
+export type FileFindings = {
   file: string;
   findings: FileFinding[];
   errorCount: number;
   warningCount: number;
-}
+};
 
 // === Generic adapter evaluation — zero project-specific logic ===
 
+// ExtractorDefinition erases the adapter to unknown; defineExtractor<T> typed it, so an object here is that adapter
 function asDashboard(d: unknown): DashboardAdapter | undefined {
   if (!d || typeof d !== "object") return undefined;
   return d;
+}
+
+// The report reads an extractor's items through its dashboard, and the tag extractor's for the tag scores
+export function reportReadsExtractor(ext: ExtractorDefinition): boolean {
+  return asDashboard(ext.dashboard) !== undefined || ext.id === FUNCTION_TAGS_EXTRACTOR_ID;
+}
+
+// The project name a report shows and names its files after: the project folder, else "dlint"
+export function projectDisplayName(projectPath: string): string {
+  return basename(projectPath) || "dlint";
+}
+
+// A gap's issue type: its issue text before the "—"
+export function gapIssueType(gap: Pick<GapItem, "issue">): string {
+  return (gap.issue.split("—")[0] ?? "").trim();
 }
 
 function evaluateGaps(
@@ -97,8 +118,8 @@ function evaluateGaps(
         const nv = db.nodeView;
         const name = nv
           ? nv.label(item)
-          : String((item as Record<string, unknown>).functionName ?? ext.id);
-        const file = nv ? (nv.filePath(item).split("/").pop() ?? "") : "";
+          : String((typeof item === "object" && item !== null && "functionName" in item ? item.functionName : undefined) ?? ext.id);
+        const file = nv ? basename(nv.filePath(item)) : "";
         gaps.push({
           action: name,
           file,
@@ -110,24 +131,30 @@ function evaluateGaps(
       }
     }
   }
-  return gaps.sort((a, b) => {
-    const order = { critical: 0, high: 1, medium: 2, low: 3 };
-    return order[a.severity] - order[b.severity];
+  return gaps.sort((a, b) => GAP_SEVERITIES.indexOf(a.severity) - GAP_SEVERITIES.indexOf(b.severity));
+}
+
+// The score cards an extractor's dashboard defines, counted over that extractor's items
+function evaluateScores(
+  extractors: readonly ExtractorDefinition[],
+  extractData: ExtractResult,
+): ScoreCard[] {
+  return extractors.flatMap((ext) => {
+    const items = extractData.extractors[ext.id]?.items ?? [];
+    return (asDashboard(ext.dashboard)?.scores ?? []).map((def) => scoreCard(def.label, def.count(items), def.total(items), def.source));
   });
 }
 
 function buildFindingsPerFile(
   lint: LintResult,
-  rules: readonly RuleDefinition[],
+  ruleById: ReadonlyMap<string, RuleDefinition>,
 ): FileFindings[] {
-  const ruleCategories = new Map<string, string>();
-  for (const r of rules) ruleCategories.set(r.id, r.meta.category);
   const byFile = new Map<string, FileFinding[]>();
   for (const d of lint.diagnostics) {
     const findings = byFile.get(d.file) ?? [];
     findings.push({
       rule: d.rule,
-      category: ruleCategories.get(d.rule) ?? "quality",
+      category: ruleById.get(d.rule)?.meta.category ?? "quality",
       severity: d.severity,
       message: d.message,
       line: d.line,
@@ -144,30 +171,25 @@ function buildFindingsPerFile(
     .sort((a, b) => b.findings.length - a.findings.length);
 }
 
+// Per rule: its finding count and whether any finding is an error
+type FindingTally = { count: number; hasError: boolean };
+
 function buildFindings(
   lint: LintResult,
-  rules: readonly RuleDefinition[],
+  ruleById: ReadonlyMap<string, RuleDefinition>,
 ): FindingGroup[] {
-  const ruleCategories = new Map<string, string>();
-  for (const r of rules) ruleCategories.set(r.id, r.meta.category);
-  const ruleDescriptions = new Map<string, string>();
-  for (const r of rules) ruleDescriptions.set(r.id, r.meta.description);
-  const ruleSeverities = new Map<string, Set<string>>();
+  const tallies = new Map<string, FindingTally>();
   for (const d of lint.diagnostics) {
-    const set = ruleSeverities.get(d.rule) ?? new Set<string>();
-    set.add(d.severity);
-    ruleSeverities.set(d.rule, set);
+    const tally = tallies.get(d.rule) ?? { count: 0, hasError: false };
+    tallies.set(d.rule, { count: tally.count + 1, hasError: tally.hasError || d.severity === "error" });
   }
-  const counts = new Map<string, number>();
-  for (const d of lint.diagnostics)
-    counts.set(d.rule, (counts.get(d.rule) ?? 0) + 1);
-  return [...counts.entries()]
-    .map(([ruleId, count]) => ({
+  return [...tallies.entries()]
+    .map(([ruleId, { count, hasError }]) => ({
       ruleId,
-      category: ruleCategories.get(ruleId) ?? "quality",
-      description: ruleDescriptions.get(ruleId) ?? "",
+      category: ruleById.get(ruleId)?.meta.category ?? "quality",
+      description: ruleById.get(ruleId)?.meta.description ?? "",
       count,
-      isWarningOnly: ruleSeverities.get(ruleId)?.has("error") !== true,
+      isWarningOnly: !hasError,
     }))
     .sort((a, b) => b.count - a.count);
 }
@@ -176,7 +198,7 @@ function buildPrompts(gaps: readonly GapItem[]): PromptBlock[] {
   const prompts: PromptBlock[] = [];
   const byIssueType = new Map<string, GapItem[]>();
   for (const g of gaps) {
-    const key = (g.issue.split("—")[0] ?? "").trim();
+    const key = gapIssueType(g);
     let bucket = byIssueType.get(key);
     if (!bucket) {
       bucket = [];
@@ -211,16 +233,13 @@ export function buildReportData(
   extract: ExtractResult,
   rules: readonly RuleDefinition[],
   projectPath: string,
-  extractors?: readonly ExtractorDefinition[],
+  extractors: readonly ExtractorDefinition[],
 ): ReportData {
-  // Extractor-based gap evaluation
-  const gaps = extractors ? evaluateGaps(extractors, extract) : [];
+  const gaps = evaluateGaps(extractors, extract);
 
   const totalFiles = lint.fileCount;
-  const findingsByFile = buildFindingsPerFile(lint, rules);
-
-  const ruleCategories = new Map<string, string>();
-  for (const r of rules) ruleCategories.set(r.id, r.meta.category);
+  const ruleById = new Map(rules.map((r) => [r.id, r]));
+  const findingsByFile = buildFindingsPerFile(lint, ruleById);
 
   // Scores count only errors — warnings (from config overrides) are advisory, not violations
   const errorDiagnostics = lint.diagnostics.filter(
@@ -228,48 +247,29 @@ export function buildReportData(
   );
   const errorFiles = new Set(errorDiagnostics.map((d) => d.file));
   const cleanCount = totalFiles - errorFiles.size;
-  const cleanPct =
-    totalFiles > 0 ? Math.round((cleanCount / totalFiles) * 1000) / 10 : 100;
 
   const scores: ScoreCard[] = [];
   const categorySet = [...new Set(rules.map((r) => r.meta.category))];
   for (const cat of categorySet) {
     const catFiles = new Set<string>();
     for (const d of errorDiagnostics) {
-      if (ruleCategories.get(d.rule) === cat) catFiles.add(d.file);
+      if (ruleById.get(d.rule)?.meta.category === cat) catFiles.add(d.file);
     }
-    const clean = totalFiles - catFiles.size;
-    const pct =
-      totalFiles > 0 ? Math.round((clean / totalFiles) * 1000) / 10 : 100;
-    scores.push({
-      label: cat.charAt(0).toUpperCase() + cat.slice(1),
-      value: clean,
-      total: totalFiles,
-      pct,
-      source: `Files without ${cat} errors`,
-    });
+    const label = cat.charAt(0).toUpperCase() + cat.slice(1);
+    scores.push(scoreCard(label, totalFiles - catFiles.size, totalFiles, `Files without ${cat} errors`));
   }
-  scores.push({
-    label: "Clean Files",
-    value: cleanCount,
-    total: totalFiles,
-    pct: cleanPct,
-    source: "Files with zero errors",
-  });
-  const tagItems = (extract.extractors["function-tags"]?.items ??
-    []) as FunctionTag[];
+  scores.push(scoreCard("Clean Files", cleanCount, totalFiles, "Files with zero errors"));
+  scores.push(...evaluateScores(extractors, extract));
+  // Items arrive as unknown[]; the tag scores read only each item's tags
+  const hasTags = (item: unknown): item is Pick<FunctionTag, "tags"> =>
+    typeof item === "object" && item !== null && "tags" in item &&
+    Array.isArray(item.tags) && item.tags.every((tag: unknown) => typeof tag === "string");
+  const tagItems = (extract.extractors[FUNCTION_TAGS_EXTRACTOR_ID]?.items ?? []).filter(hasTags);
   if (tagItems.length > 0) {
     const allTags = [...new Set(tagItems.flatMap((a) => a.tags))];
     for (const tag of allTags) {
       const count = tagItems.filter((a) => a.tags.includes(tag)).length;
-      const pct = Math.round((count / tagItems.length) * 1000) / 10;
-      scores.push({
-        label: `Tag: ${tag}`,
-        value: count,
-        total: tagItems.length,
-        pct,
-        source: `Functions with '${tag}'`,
-      });
+      scores.push(scoreCard(`Tag: ${tag}`, count, tagItems.length, `Functions with '${tag}'`));
     }
   }
   const prompts = buildPrompts(gaps);
@@ -277,7 +277,7 @@ export function buildReportData(
   return {
     meta: { generatedAt: new Date().toISOString(), projectPath },
     scores,
-    findingsByRule: buildFindings(lint, rules),
+    findingsByRule: buildFindings(lint, ruleById),
     findingsByFile,
     gaps,
     prompts,
@@ -287,6 +287,7 @@ export function buildReportData(
       findings: lint.diagnostics.length,
       actions: tagItems.length,
       fixable: lint.fixableCount,
+      categories: categorySet.length,
     },
   };
 }

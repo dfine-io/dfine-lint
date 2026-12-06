@@ -19,7 +19,7 @@ const STATE_CLUSTER_THRESHOLD = 5;
 
 // ===========================================================================
 
-type HookKind = "useState" | "useReducer" | "useRef";
+type HookKind = "useState" | "useRef";
 
 type HookDecl = {
   hookName: HookKind;
@@ -36,8 +36,18 @@ function matchHookKind(
   const callee = resolveCallee(call, checker);
   if (callee?.packageName !== "react") return null;
   const name = callee.name;
-  if (name === "useState" || name === "useReducer" || name === "useRef") return name;
+  if (name === "useState" || name === "useRef") return name;
   return null;
+}
+
+// The function forms a component, hook or callback is written in
+function isPlainFunction(n: ts.Node): n is ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration {
+  return ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n);
+}
+
+// A function nested in body runs on its own schedule, so the body's own scans skip it
+function isNestedFunction(n: ts.Node, body: ts.Node | undefined): boolean {
+  return n !== body && isPlainFunction(n);
 }
 
 function collectHookDecls(
@@ -46,40 +56,24 @@ function collectHookDecls(
 ): HookDecl[] {
   const results: HookDecl[] = [];
   function scan(n: ts.Node): void {
-    if (
-      n !== fn.body &&
-      (ts.isArrowFunction(n) ||
-        ts.isFunctionExpression(n) ||
-        ts.isFunctionDeclaration(n))
-    )
-      return;
+    if (isNestedFunction(n, fn.body)) return;
     if (
       ts.isVariableDeclaration(n) &&
       n.initializer &&
       ts.isCallExpression(n.initializer)
     ) {
       const hookName = matchHookKind(n.initializer, checker);
-      if (hookName) {
-        if (ts.isArrayBindingPattern(n.name) && n.name.elements.length >= 1) {
-          const el = n.name.elements[0];
-          if (el && ts.isBindingElement(el) && ts.isIdentifier(el.name)) {
-            results.push({
-              hookName,
-              stateType: checker.getTypeAtLocation(el.name),
-              stateName: el.name.text,
-              node: n.initializer,
-              varDecl: n,
-            });
-          }
-        } else if (ts.isIdentifier(n.name)) {
-          results.push({
-            hookName,
-            stateType: checker.getTypeAtLocation(n.name),
-            stateName: n.name.text,
-            node: n.initializer,
-            varDecl: n,
-          });
-        }
+      // The state name: [state, setState] = useState() or ref = useRef()
+      const first = ts.isArrayBindingPattern(n.name) ? n.name.elements[0] : undefined;
+      const stateId = first && ts.isBindingElement(first) ? first.name : n.name;
+      if (hookName && ts.isIdentifier(stateId)) {
+        results.push({
+          hookName,
+          stateType: checker.getTypeAtLocation(stateId),
+          stateName: stateId.text,
+          node: n.initializer,
+          varDecl: n,
+        });
       }
     }
     ts.forEachChild(n, scan);
@@ -112,9 +106,7 @@ function getRefSymbol(
 }
 
 function isBooleanType(type: ts.Type): boolean {
-  if (type.flags & ts.TypeFlags.Boolean) return true;
-  if (type.flags & ts.TypeFlags.BooleanLiteral) return true;
-  return false;
+  return (type.flags & (ts.TypeFlags.Boolean | ts.TypeFlags.BooleanLiteral)) !== 0;
 }
 
 function isDomRef(refDecl: HookDecl): boolean {
@@ -138,32 +130,22 @@ function hasObjectMember(type: ts.Type): boolean {
   return type.types.some((t) => Boolean(t.flags & ts.TypeFlags.Object));
 }
 
+// True when `hit` holds for a node of body outside its nested functions; forEachChild stops at the first true
+function someInOwnBody(body: ts.Node, hit: (n: ts.Node) => boolean): boolean {
+  const scan = (n: ts.Node): boolean => !isNestedFunction(n, body) && (hit(n) || (ts.forEachChild(n, scan) ?? false));
+  return scan(body);
+}
+
 function calledSetterInBody(
   body: ts.Node,
   setters: ReadonlySet<ts.Symbol>,
   checker: ts.TypeChecker,
 ): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    if (
-      n !== body &&
-      (ts.isArrowFunction(n) ||
-        ts.isFunctionExpression(n) ||
-        ts.isFunctionDeclaration(n))
-    )
-      return;
-    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
-      const sym = checker.getSymbolAtLocation(n.expression);
-      if (sym && setters.has(sym)) {
-        found = true;
-        return;
-      }
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(body);
-  return found;
+  return someInOwnBody(body, (n) => {
+    if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+    const sym = checker.getSymbolAtLocation(n.expression);
+    return !!sym && setters.has(sym);
+  });
 }
 
 function wroteRefCurrentInBody(
@@ -171,32 +153,11 @@ function wroteRefCurrentInBody(
   refs: ReadonlySet<ts.Symbol>,
   checker: ts.TypeChecker,
 ): boolean {
-  let found = false;
-  function scan(n: ts.Node): void {
-    if (found) return;
-    if (
-      n !== body &&
-      (ts.isArrowFunction(n) ||
-        ts.isFunctionExpression(n) ||
-        ts.isFunctionDeclaration(n))
-    )
-      return;
-    if (
-      ts.isPropertyAccessExpression(n) &&
-      n.name.text === "current" &&
-      ts.isIdentifier(n.expression) &&
-      isWriteTarget(n)
-    ) {
-      const sym = checker.getSymbolAtLocation(n.expression);
-      if (sym && refs.has(sym)) {
-        found = true;
-        return;
-      }
-    }
-    ts.forEachChild(n, scan);
-  }
-  scan(body);
-  return found;
+  return someInOwnBody(body, (n) => {
+    if (!ts.isPropertyAccessExpression(n) || n.name.text !== "current" || !ts.isIdentifier(n.expression) || !isWriteTarget(n)) return false;
+    const sym = checker.getSymbolAtLocation(n.expression);
+    return !!sym && refs.has(sym);
+  });
 }
 
 // Some callback or nested function writes both sides in one body: the test decides what both sides are
@@ -204,23 +165,11 @@ function hasCoupledCallback(
   fnBody: ts.Node,
   writesBoth: (body: ts.Block) => boolean,
 ): boolean {
-  let coupled = false;
-  function walk(n: ts.Node): void {
-    if (coupled) return;
-    if (
-      (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) &&
-      n.body &&
-      ts.isBlock(n.body)
-    ) {
-      if (writesBoth(n.body)) {
-        coupled = true;
-        return;
-      }
-    }
-    ts.forEachChild(n, walk);
-  }
-  walk(fnBody);
-  return coupled;
+  const walk = (n: ts.Node): boolean => {
+    const own = isPlainFunction(n) && n.body && ts.isBlock(n.body) ? n.body : undefined;
+    return (own !== undefined && writesBoth(own)) || (ts.forEachChild(n, walk) ?? false);
+  };
+  return walk(fnBody);
 }
 
 export default defineRule({
@@ -231,16 +180,10 @@ export default defineRule({
     subChecks: 4,
   },
   check(ctx) {
-    const stateClusterThreshold =
-      (ctx.options.stateClusterThreshold as number) ?? STATE_CLUSTER_THRESHOLD;
+    const stateClusterThreshold = ctx.ruleOption.number("stateClusterThreshold", STATE_CLUSTER_THRESHOLD);
 
     ctx.walk((node) => {
-      if (
-        !ts.isFunctionDeclaration(node) &&
-        !ts.isArrowFunction(node) &&
-        !ts.isFunctionExpression(node)
-      )
-        return;
+      if (!isPlainFunction(node)) return;
 
       const decls = collectHookDecls(node, ctx.checker);
       if (decls.length === 0) return;
@@ -252,16 +195,8 @@ export default defineRule({
         const boolStates = states.filter((d) => isBooleanType(d.stateType));
         const nonDomRefs = refs.filter((r) => !isDomRef(r));
         if (boolStates.length > 0 && nonDomRefs.length > 0) {
-          const setterSymbols = new Set<ts.Symbol>();
-          for (const bs of boolStates) {
-            const s = getSetterSymbol(bs, ctx.checker);
-            if (s) setterSymbols.add(s);
-          }
-          const refSymbols = new Set<ts.Symbol>();
-          for (const r of nonDomRefs) {
-            const s = getRefSymbol(r, ctx.checker);
-            if (s) refSymbols.add(s);
-          }
+          const setterSymbols = new Set(boolStates.flatMap((bs) => getSetterSymbol(bs, ctx.checker) ?? []));
+          const refSymbols = new Set(nonDomRefs.flatMap((r) => getRefSymbol(r, ctx.checker) ?? []));
           if (
             setterSymbols.size > 0 &&
             refSymbols.size > 0 &&

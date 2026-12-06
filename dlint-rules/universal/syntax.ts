@@ -1,27 +1,22 @@
-// Flags syntax antipatterns: nested ternaries, deeply nested callbacks,
-// excessive chaining, and overly long expressions.
-// Complex syntax makes code harder to read, debug, and maintain.
+// Nudges to modern JS syntax: no-var, prefer-const, prefer-template, prefer-spread, prefer-rest-params,
+// prefer-exponentiation-operator, prefer-numeric-literals and prefer-regex-literals.
 import ts from "typescript";
-import { defineRule, extendsLibType, isLibDeclaration, isStringType, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, extendsLibType, isLibDeclaration, isNullishValue, isStringType, isWriteTarget, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
     category: "quality",
-    description: "Modern JS syntax: no-var, prefer-const, prefer-template, object-shorthand",
+    description: "Modern JS syntax: no-var, prefer-const, prefer-template, spread, rest params, **, number and regex literals",
     subChecks: 8,
   },
   check(ctx) {
     ctx.walk((node) => {
       // 1. no-var — var → let/const
       if (ts.isVariableStatement(node)) {
-        const flags = node.declarationList.flags;
-        if (!(flags & ts.NodeFlags.Let) && !(flags & ts.NodeFlags.Const)) {
+        // BlockScoped covers let, const, using and await using
+        if (!(node.declarationList.flags & ts.NodeFlags.BlockScoped)) {
           // Skip ambient declarations (declare global / declare module)
-          let parent = node.parent;
-          while (parent) {
-            if (ts.isModuleDeclaration(parent)) return;
-            parent = parent.parent;
-          }
+          if (ts.findAncestor(node.parent, ts.isModuleDeclaration)) return;
           ctx.reportAt(node, "Use let or const instead of var", {
             action: "replace-var", pattern: "Use let or const instead of var",
             reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/let",
@@ -35,16 +30,10 @@ export default defineRule({
           if (!ts.isIdentifier(decl.name) || !decl.initializer) continue;
           const sym = ctx.checker.getSymbolAtLocation(decl.name);
           if (!sym) continue;
-          let hasWrite = false;
-          function checkWrite(n: ts.Node): void {
-            if (hasWrite) return;
-            // Any write counts: plain or compound assignment, ++/--, a destructuring element or a for-in/of head
-            if (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === sym) { hasWrite = true; return; }
-            ts.forEachChild(n, checkWrite);
-          }
-          const block = decl.parent?.parent?.parent;
-          if (block) checkWrite(block);
-          if (hasWrite) continue;
+          // Any write counts: plain or compound assignment, ++/--, a destructuring element or a for-in/of head
+          const isWritten = (n: ts.Node): boolean =>
+            (ts.isIdentifier(n) && isWriteTarget(n) && valueSymbolOf(n, ctx.checker) === sym) || (ts.forEachChild(n, isWritten) ?? false);
+          if (isWritten(decl.parent.parent.parent)) continue;
           // Safe: reassignment already ruled out. Fix only a single-declaration list (the
           // let/const keyword is shared, so `let a, b` cannot flip just one to const).
           ctx.reportAt(decl, "Use const — variable is never reassigned", {
@@ -77,8 +66,7 @@ export default defineRule({
           resolveCallee(node, ctx.checker)?.lib) {
         const firstArg = node.arguments[0];
         if (!firstArg) return;
-        if (firstArg.kind === ts.SyntaxKind.NullKeyword || firstArg.kind === ts.SyntaxKind.UndefinedKeyword ||
-            (ts.isIdentifier(firstArg) && ctx.checker.getTypeAtLocation(firstArg).flags & ts.TypeFlags.Undefined)) {
+        if (isNullishValue(firstArg, ctx.checker)) {
           ctx.reportAt(node, "Use spread instead of .apply()", {
             action: "use-spread", pattern: "Use spread fn(...args) instead of fn.apply(null, args)",
             reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax",
@@ -129,9 +117,7 @@ export default defineRule({
           action: "use-numeric-literal",
           pattern: "Use a numeric literal (0b1010) instead of parseInt('1010', 2)",
           reference: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Lexical_grammar",
-          ...(canFix && firstArg && ts.isStringLiteral(firstArg)
-            ? { fix: ctx.createFix(node, prefix + firstArg.text) }
-            : {}),
+          ...(canFix ? { fix: ctx.createFix(node, prefix + firstArg.text) } : {}),
         });
       }
 

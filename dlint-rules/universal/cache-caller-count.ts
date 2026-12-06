@@ -9,24 +9,20 @@ import { defineRule, isProjectSourceFile, resolveCallee } from "@dfine-io-gmbh/d
 const MIN_CALLERS = 2;
 // ===========================================================================
 
-const callerCountsCache = new WeakMap<
-  import("typescript").Program,
-  Map<string, number>
->();
+type CallerKey = ts.Declaration | string;
 
-// Key of a symbol's original declaration; callers pass alias-resolved symbols
-function symbolKey(sym: ts.Symbol, fallbackName: string): string {
-  const decl = sym.declarations?.[0];
-  return decl
-    ? `${decl.getSourceFile().fileName}:${decl.getStart()}`
-    : fallbackName;
+const callerCountsCache = new WeakMap<ts.Program, Map<CallerKey, number>>();
+
+// A symbol's original declaration keys its calls, one node per program; callers pass alias-resolved symbols
+function symbolKey(sym: ts.Symbol, fallbackName: string): CallerKey {
+  return sym.declarations?.[0] ?? fallbackName;
 }
 
 function buildCallerCounts(
   program: ts.Program,
   checker: ts.TypeChecker
-): Map<string, number> {
-  const counts = new Map<string, number>();
+): Map<CallerKey, number> {
+  const counts = new Map<CallerKey, number>();
   for (const sf of program.getSourceFiles()) {
     if (!isProjectSourceFile(sf)) continue;
     function visit(node: ts.Node): void {
@@ -43,19 +39,20 @@ function buildCallerCounts(
   return counts;
 }
 
+// Counted on the first cache() wrapper of a run, so a project without one never resolves every call
+function callerCountsOf(program: ts.Program, checker: ts.TypeChecker): Map<CallerKey, number> {
+  let counts = callerCountsCache.get(program);
+  if (!counts) callerCountsCache.set(program, (counts = buildCallerCounts(program, checker)));
+  return counts;
+}
+
 export default defineRule({
   meta: {
     category: "performance",
     description: "React.cache caller count >= 2",
   },
   check(ctx) {
-    const minCallers = (ctx.options.minCallers as number) ?? MIN_CALLERS;
-
-    let callerCounts = callerCountsCache.get(ctx.program);
-    if (!callerCounts) {
-      callerCounts = buildCallerCounts(ctx.program, ctx.checker);
-      callerCountsCache.set(ctx.program, callerCounts);
-    }
+    const minCallers = ctx.ruleOption.number("minCallers", MIN_CALLERS);
 
     ctx.walk((node) => {
       if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || !node.initializer || !ts.isCallExpression(node.initializer)) return;
@@ -65,7 +62,7 @@ export default defineRule({
         const sym = ctx.checker.getSymbolAtLocation(node.name);
         if (!sym) return;
         const key = symbolKey(sym, fnName);
-        const count = callerCounts.get(key) ?? 0;
+        const count = callerCountsOf(ctx.program, ctx.checker).get(key) ?? 0;
         if (count < minCallers) {
           ctx.reportAt(
             node.name,

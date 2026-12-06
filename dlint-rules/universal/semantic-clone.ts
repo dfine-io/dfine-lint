@@ -2,10 +2,12 @@
 // Type comparison via isTypeAssignableTo — no string losiness, branded types distinguished.
 // Severity: warning — structural hints for consolidation, not build-breakers.
 import ts from "typescript";
+import { posix } from "node:path";
 import {
   defineRule,
   getExportedFunctions,
   isProjectSourceFile,
+  sharesReceiverTypes,
   tokenizeFile,
   tokenBagSimilarity,
   type TokenizedBlock,
@@ -15,32 +17,44 @@ import {
 // CONFIG - tune for your project; the rule logic below stays generic
 // ===========================================================================
 const MIN_SEMANTIC_SIMILARITY = 0.80;
+// syntactic-clone owns pairs at its minCloneSimilarity and minStatements within its fixed route distance 2; keep in step
 const MIN_SYNTACTIC_THRESHOLD = 0.92;
+const MIN_SYNTACTIC_STATEMENTS = 10;
+const SYNTACTIC_ROUTE_DISTANCE = 2;
 const MIN_PARAMS = 1;
+// tokenizeFile yields blocks of 5+ statements only, so a lower value has no effect
 const MIN_STATEMENTS = 5;
 const MIN_LENGTH_RATIO = 0.4;
 const MIN_ROUTE_DISTANCE = 2;
 // ===========================================================================
 
-interface FnEntry {
-  file: string;
-  name: string;
-  paramTypes: ts.Type[];
-  returnType: ts.Type;
-  tokens: string[];
-}
+type FnEntry = {
+  readonly paramTypes: readonly ts.Type[];
+  readonly returnType: ts.Type;
+  readonly block: TokenizedBlock;
+  // The file's directory segments, split once per file since the route test runs per pair
+  readonly dirs: readonly string[];
+};
 
-interface SemanticPair {
-  aFile: string;
-  aName: string;
-  bFile: string;
-  bName: string;
-  similarity: number;
-}
+type SemanticLimits = {
+  readonly minSemanticSimilarity: number;
+  readonly minSyntacticThreshold: number;
+  readonly minSyntacticStatements: number;
+  readonly minParams: number;
+  readonly minStatements: number;
+  readonly minLengthRatio: number;
+  readonly minRouteDistance: number;
+};
 
-function areDifferentRoutes(fileA: string, fileB: string, minRouteDistance: number): boolean {
-  const dirA = fileA.split("/").slice(0, -1);
-  const dirB = fileB.split("/").slice(0, -1);
+type SemanticPair = {
+  readonly aFile: string;
+  readonly aName: string;
+  readonly bFile: string;
+  readonly bName: string;
+  readonly similarity: number;
+};
+
+function areDifferentRoutes(dirA: readonly string[], dirB: readonly string[], minRouteDistance: number): boolean {
   let shared = 0;
   const minLen = Math.min(dirA.length, dirB.length);
   for (let i = 0; i < minLen; i++) {
@@ -77,38 +91,32 @@ function signaturesMatch(a: FnEntry, b: FnEntry, checker: ts.TypeChecker): boole
 
 const semanticPairsCache = new WeakMap<ts.Program, SemanticPair[]>();
 
-function buildSemanticMap(
-  program: ts.Program,
-  checker: ts.TypeChecker,
-  minSemanticSimilarity: number,
-  minSyntacticThreshold: number,
-  minParams: number,
-  minStatements: number,
-  minLengthRatio: number,
-  minRouteDistance: number,
-): SemanticPair[] {
+function buildSemanticMap(program: ts.Program, checker: ts.TypeChecker, limits: SemanticLimits): SemanticPair[] {
+  const { minSemanticSimilarity, minSyntacticThreshold, minSyntacticStatements, minParams, minStatements, minLengthRatio, minRouteDistance } = limits;
   const entries: FnEntry[] = [];
 
   for (const sf of program.getSourceFiles()) {
     if (!isProjectSourceFile(sf)) continue;
-    const blocks = tokenizeFile(sf);
-    const blockMap = new Map<string, TokenizedBlock>();
-    for (const block of blocks) blockMap.set(block.name, block);
+    // Keyed by the function node, so a method named like an export never stands in for its body
+    const blocks = new Map<ts.Node, TokenizedBlock>();
+    for (const block of tokenizeFile(sf)) if (block.stmtCount >= minStatements) blocks.set(block.node, block);
+    // A file without a block at minStatements holds no candidate, so its export table is never read
+    if (blocks.size === 0) continue;
+    const dirs = sf.fileName.split("/").slice(0, -1);
 
     for (const fn of getExportedFunctions(sf, checker)) {
+      const block = blocks.get(fn.func);
+      if (!block) continue;
       const sym = checker.getSymbolAtLocation(fn.name);
       if (!sym) continue;
       const callSigs = checker.getTypeOfSymbol(sym).getCallSignatures();
       const sig = callSigs[0];
       if (!sig || sig.parameters.length < minParams) continue;
-      const block = blockMap.get(fn.name.text);
-      if (!block || block.stmtCount < minStatements) continue;
       entries.push({
-        file: sf.fileName,
-        name: fn.name.text,
         paramTypes: sig.parameters.map(p => checker.getTypeOfSymbol(p)),
         returnType: checker.getReturnTypeOfSignature(sig),
-        tokens: block.tokens,
+        block,
+        dirs,
       });
     }
   }
@@ -119,18 +127,29 @@ function buildSemanticMap(
       const a = entries[i];
       const b = entries[j];
       if (!a || !b) continue;
-      if (a.file === b.file) continue;
-      if (areDifferentRoutes(a.file, b.file, minRouteDistance)) continue;
-      const shorter = Math.min(a.tokens.length, b.tokens.length);
-      const longer = Math.max(a.tokens.length, b.tokens.length);
+      const blockA = a.block;
+      const blockB = b.block;
+      if (blockA.file === blockB.file) continue;
+      const shorter = Math.min(blockA.tokens.length, blockB.tokens.length);
+      const longer = Math.max(blockA.tokens.length, blockB.tokens.length);
       if (shorter / longer < minLengthRatio) continue;
       // Multiset Jaccard never exceeds (shorter-1)/(longer-1) bigrams: pairs below the threshold skip the signature check
       if ((shorter - 1) / (longer - 1) < minSemanticSimilarity) continue;
+      // The route test walks both paths, so it runs only on the pairs both numeric bounds keep
+      if (areDifferentRoutes(a.dirs, b.dirs, minRouteDistance)) continue;
+      // The same measure as syntactic-clone, read from cached bigram counts, so it runs before the signature check
+      const sim = tokenBagSimilarity(blockA.tokens, blockB.tokens);
+      if (sim < minSemanticSimilarity) continue;
+      // syntactic-clone reports a pair at its similarity and statement floors, in one route, on a shared receiver
+      if (
+        sim >= minSyntacticThreshold &&
+        Math.min(blockA.stmtCount, blockB.stmtCount) >= minSyntacticStatements &&
+        !areDifferentRoutes(a.dirs, b.dirs, SYNTACTIC_ROUTE_DISTANCE) &&
+        sharesReceiverTypes(blockA.node, blockB.node, checker)
+      )
+        continue;
       if (!signaturesMatch(a, b, checker)) continue;
-      // The same measure as syntactic-clone; above the threshold syntactic-clone owns the pair if it has 10+ statements
-      const sim = tokenBagSimilarity(a.tokens, b.tokens);
-      if (sim < minSemanticSimilarity || sim >= minSyntacticThreshold) continue;
-      pairs.push({ aFile: a.file, aName: a.name, bFile: b.file, bName: b.name, similarity: sim });
+      pairs.push({ aFile: blockA.file, aName: blockA.name, bFile: blockB.file, bName: blockB.name, similarity: sim });
     }
   }
   return pairs;
@@ -142,25 +161,19 @@ export default defineRule({
     description: "Semantic clones: type-equivalent signature + >=80% body similarity",
   },
   check(ctx) {
-    const minSemanticSimilarity = (ctx.options.minSemanticSimilarity as number) ?? MIN_SEMANTIC_SIMILARITY;
-    const minSyntacticThreshold = (ctx.options.minSyntacticThreshold as number) ?? MIN_SYNTACTIC_THRESHOLD;
-    const minParams = (ctx.options.minParams as number) ?? MIN_PARAMS;
-    const minStatements = (ctx.options.minStatements as number) ?? MIN_STATEMENTS;
-    const minLengthRatio = (ctx.options.minLengthRatio as number) ?? MIN_LENGTH_RATIO;
-    const minRouteDistance = (ctx.options.minRouteDistance as number) ?? MIN_ROUTE_DISTANCE;
+    const limits: SemanticLimits = {
+      minSemanticSimilarity: ctx.ruleOption.number("minSemanticSimilarity", MIN_SEMANTIC_SIMILARITY),
+      minSyntacticThreshold: ctx.ruleOption.number("minSyntacticThreshold", MIN_SYNTACTIC_THRESHOLD),
+      minSyntacticStatements: ctx.ruleOption.number("minSyntacticStatements", MIN_SYNTACTIC_STATEMENTS),
+      minParams: ctx.ruleOption.number("minParams", MIN_PARAMS),
+      minStatements: ctx.ruleOption.number("minStatements", MIN_STATEMENTS),
+      minLengthRatio: ctx.ruleOption.number("minLengthRatio", MIN_LENGTH_RATIO),
+      minRouteDistance: ctx.ruleOption.number("minRouteDistance", MIN_ROUTE_DISTANCE),
+    };
 
     let semanticPairs = semanticPairsCache.get(ctx.program);
     if (!semanticPairs) {
-      semanticPairs = buildSemanticMap(
-        ctx.program,
-        ctx.checker,
-        minSemanticSimilarity,
-        minSyntacticThreshold,
-        minParams,
-        minStatements,
-        minLengthRatio,
-        minRouteDistance,
-      );
+      semanticPairs = buildSemanticMap(ctx.program, ctx.checker, limits);
       semanticPairsCache.set(ctx.program, semanticPairs);
     }
 
@@ -171,7 +184,7 @@ export default defineRule({
       const localName = isLocal ? pair.aName : pair.bName;
       const remoteName = isLocal ? pair.bName : pair.aName;
       const remoteFile = isLocal ? pair.bFile : pair.aFile;
-      const remoteShort = remoteFile.slice(remoteFile.lastIndexOf("/") + 1);
+      const remoteShort = posix.basename(remoteFile);
       const pct = Math.round(pair.similarity * 100);
       ctx.reportAt(
         ctx.sourceFile,

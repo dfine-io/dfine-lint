@@ -1,8 +1,7 @@
-// Flags functions exceeding complexity thresholds: cyclomatic, nesting depth,
-// statement count, line count, parameter count, and callback depth.
-// High complexity correlates with bugs and makes code harder to test and review.
+// Flags functions, methods, accessors and constructors past complexity thresholds: cyclomatic, nesting depth,
+// statement count, line count, parameter count and callback depth.
 import ts from "typescript";
-import { defineRule } from "@dfine-io-gmbh/dlint";
+import { defineRule, functionComplexity, isFunctionNode } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -15,90 +14,32 @@ const MAX_PARAMS = 4;
 const MAX_CALLBACKS = 3;
 // ===========================================================================
 
-function isFunctionNode(
-  node: ts.Node,
-): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration {
-  return (
-    ts.isFunctionDeclaration(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isArrowFunction(node) ||
-    ts.isMethodDeclaration(node)
-  );
-}
-
-function isControlFlow(node: ts.Node): boolean {
-  return (
-    ts.isIfStatement(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isWhileStatement(node) ||
-    ts.isDoStatement(node) ||
-    ts.isSwitchStatement(node) ||
-    ts.isTryStatement(node)
-  );
-}
-
-function isBranch(node: ts.Node): boolean {
-  return (
-    ts.isIfStatement(node) ||
-    ts.isConditionalExpression(node) ||
-    ts.isSwitchStatement(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isWhileStatement(node) ||
-    ts.isDoStatement(node) ||
-    ts.isCatchClause(node)
-  );
-}
-
-// Depth + cyclomatic share one own-body traversal (both stop at nested function boundaries).
-function measureDepthAndComplexity(root: ts.Node): { depth: number; complexity: number } {
-  let maxDepth = 0;
-  let complexity = 1;
-  function walk(n: ts.Node, depth: number): void {
-    if (isFunctionNode(n) && n !== root) return;
-    if (isBranch(n)) complexity++;
-    if (
-      ts.isBinaryExpression(n) &&
-      (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-        n.operatorToken.kind === ts.SyntaxKind.BarBarToken)
-    )
-      complexity++;
-    const nextDepth = isControlFlow(n) ? depth + 1 : depth;
-    if (nextDepth > maxDepth) maxDepth = nextDepth;
-    ts.forEachChild(n, (child) => walk(child, nextDepth));
-  }
-  ts.forEachChild(root, (child) => walk(child, 0));
-  return { depth: maxDepth, complexity };
-}
-
-function countLines(node: ts.Node, sf: ts.SourceFile): number {
-  const startLine = sf.getLineAndCharacterOfPosition(node.getStart()).line;
-  const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line;
-  return endLine - startLine + 1;
-}
-
-function measureCallbackDepth(root: ts.Node): number {
+// The deepest callback nesting below a function; a nested function is measured once per file and its depth reused by
+// every function around it, so a file costs one pass, not one per nesting level
+function measureCallbackDepth(root: ts.Node, measured: Map<ts.Node, number>): number {
+  const known = measured.get(root);
+  if (known !== undefined) return known;
   let maxDepth = 0;
   function walk(n: ts.Node, depth: number): void {
-    const isCallback =
-      (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && ts.isCallExpression(n.parent);
-    const nextDepth = isCallback ? depth + 1 : depth;
-    if (nextDepth > maxDepth) maxDepth = nextDepth;
-    ts.forEachChild(n, (child) => walk(child, nextDepth));
+    if (ts.isFunctionLike(n)) {
+      const isCallback = (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && ts.isCallExpression(n.parent);
+      maxDepth = Math.max(maxDepth, depth + (isCallback ? 1 : 0) + measureCallbackDepth(n, measured));
+      return;
+    }
+    ts.forEachChild(n, (child) => walk(child, depth));
   }
   ts.forEachChild(root, (child) => walk(child, 0));
+  measured.set(root, maxDepth);
   return maxDepth;
 }
 
-function getFunctionName(node: ts.Node): string {
-  if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name)
-    return ts.isComputedPropertyName(node.name) ? node.name.getText() : node.name.text;
-  if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name))
-    return node.parent.name.text;
-  return "(anonymous)";
+function getFunctionName(node: ts.FunctionLikeDeclaration): string {
+  if (ts.isConstructorDeclaration(node)) return "constructor";
+  // The declared name, else the variable or property a function expression or arrow is assigned to
+  const name = ts.getNameOfDeclaration(node)?.getText() ?? "(anonymous)";
+  if (ts.isGetAccessorDeclaration(node)) return `get ${name}`;
+  if (ts.isSetAccessorDeclaration(node)) return `set ${name}`;
+  return name;
 }
 
 export default defineRule({
@@ -108,19 +49,21 @@ export default defineRule({
     subChecks: 6,
   },
   check(ctx) {
-    const maxDepth = (ctx.options.maxDepth as number) ?? MAX_DEPTH;
-    const maxComplexity = (ctx.options.maxComplexity as number) ?? MAX_COMPLEXITY;
-    const maxStatements = (ctx.options.maxStatements as number) ?? MAX_STATEMENTS;
-    const maxLines = (ctx.options.maxLines as number) ?? MAX_LINES;
-    const maxParams = (ctx.options.maxParams as number) ?? MAX_PARAMS;
-    const maxCallbacks = (ctx.options.maxCallbacks as number) ?? MAX_CALLBACKS;
+    const maxDepth = ctx.ruleOption.number("maxDepth", MAX_DEPTH);
+    const maxComplexity = ctx.ruleOption.number("maxComplexity", MAX_COMPLEXITY);
+    const maxStatements = ctx.ruleOption.number("maxStatements", MAX_STATEMENTS);
+    const maxLines = ctx.ruleOption.number("maxLines", MAX_LINES);
+    const maxParams = ctx.ruleOption.number("maxParams", MAX_PARAMS);
+    const maxCallbacks = ctx.ruleOption.number("maxCallbacks", MAX_CALLBACKS);
+    const callbackDepths = new Map<ts.Node, number>();
 
     ctx.walk((node) => {
-      if (!isFunctionNode(node)) return;
+      // A unit complexity is measured on: a function, an arrow, a method, an accessor or a constructor
+      if (!isFunctionNode(node) && !ts.isAccessor(node) && !ts.isConstructorDeclaration(node)) return;
       if (!node.body) return;
       const name = getFunctionName(node);
 
-      const { depth, complexity } = measureDepthAndComplexity(node);
+      const { depth, complexity, lines } = functionComplexity(node);
       if (depth > maxDepth) {
         ctx.reportAt(node, `Reduce nesting in ${name} -- depth ${depth} exceeds max ${maxDepth}`, {
           action: "reduce-nesting",
@@ -142,7 +85,6 @@ export default defineRule({
         });
       }
 
-      const lines = countLines(node, ctx.sourceFile);
       if (lines > maxLines) {
         ctx.reportAt(node, `Split ${name} -- ${lines} lines exceed max ${maxLines}`, {
           action: "split-function",
@@ -157,7 +99,7 @@ export default defineRule({
         });
       }
 
-      const callbackDepth = measureCallbackDepth(node);
+      const callbackDepth = measureCallbackDepth(node, callbackDepths);
       if (callbackDepth > maxCallbacks) {
         ctx.reportAt(node, `Extract callbacks from ${name} -- ${callbackDepth} levels exceed max ${maxCallbacks}`, {
           action: "reduce-callbacks",

@@ -2,7 +2,7 @@
 // Reduces boilerplate and prevents accidental truthiness checks on falsy-but-valid values.
 // Uses symbol resolution to verify both sides of the chain reference the same variable.
 import ts from "typescript";
-import { defineRule, isSameReference } from "@dfine-io-gmbh/dlint";
+import { defineRule, isNullishValue, isSameReference } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -53,8 +53,7 @@ export default defineRule({
         (left.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken ||
           left.operatorToken.kind ===
             ts.SyntaxKind.ExclamationEqualsEqualsToken) &&
-        // null, undefined, a shadow-proof void 0: the compared side's type is nullish
-        (ctx.checker.getTypeAtLocation(left.right).flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) !== 0 &&
+        isNullishValue(left.right, ctx.checker) &&
         ts.isPropertyAccessExpression(right)
       ) {
         if (ts.isIdentifier(left.left) && ts.isIdentifier(right.expression) && isSameReference(left.left, right.expression, ctx.checker)) {

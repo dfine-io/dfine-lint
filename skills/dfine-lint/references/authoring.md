@@ -24,7 +24,7 @@ export default defineRule({
     // subChecks?: number               // if the rule bundles several checks
   },
   check(ctx) {
-    const minCallers = (ctx.options.minCallers as number) ?? MIN_CALLERS;
+    const minCallers = ctx.ruleOption.number("minCallers", MIN_CALLERS);
 
     ctx.walk((node) => {
       if (!ts.isCallExpression(node)) return;
@@ -45,7 +45,8 @@ export default defineRule({
 ## Rules
 
 - Put every tunable value in the one `CONFIG` banner block at the top.
-- Read each tunable as `ctx.options.<key> ?? DEFAULT` - a project tunes it without a copy.
+- Read each tunable via `ctx.ruleOption.<shape>(key, DEFAULT)` - a project tunes it without a copy.
+- Read it at the top of `check`, before any early return - a wrong value then stops every run.
 - Resolve every cross-file or symbol question with an SDK helper - never with a name or path string.
 - Import only from `@dfine-io-gmbh/dlint`, `typescript` and Node built-ins - never another rule.
 - Keep each rule self-contained - duplicated code between rule files is intended, rules ship alone.
@@ -63,5 +64,5 @@ Applies to every `check(ctx)` - the full catalogue is `sdk-api.md`.
 | `ctx.reportAt(node, message, advisory?, subCheck?)` | flag a problem at a node |
 | `ctx.createFix`, `insertBefore`, `insertAfter`, `deleteNode` | build the `fix` TextChanges |
 | `ctx.isSubCheckDisabled(subCheckId)` | skip a sub-check the config turned off |
-| `ctx.options` | the project's values for this rule's tunables |
+| `ctx.ruleOption.number(key, DEFAULT)` and the other shapes | the project's value for a tunable, shape-checked |
 | `ctx.projectRoot` | absolute root: `--path`, else the config's dir, else the cwd |

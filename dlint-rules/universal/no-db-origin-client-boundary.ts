@@ -8,7 +8,7 @@
 // (reference -> alias decl -> member / intersection / type-arg) and report once a node is a
 // $inferSelect derivation.
 import ts from "typescript";
-import { defineRule, hasDirective, getExportedFunctions, isFromPackage, isTypeFromPackage, resolveSymbol } from "@dfine-io-gmbh/dlint";
+import { defineRule, hasDirective, getAllExportedFunctions, isFromPackage, isTypeFromPackage, resolveSymbol } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -23,7 +23,7 @@ function rightIdentifier(name: ts.EntityName): ts.Identifier {
 
 // `typeof table.$inferSelect` (TypeQuery) or `(typeof table)["$inferSelect"]` (IndexedAccess) on a drizzle-orm table;
 // the TypeQuery names a member symbol (isFromPackage), the indexed form only a string, so its table type decides
-function isRowQueryNode(node: ts.TypeNode, checker: ts.TypeChecker, rowQueryNames: Set<string>): boolean {
+function isRowQueryNode(node: ts.TypeNode, checker: ts.TypeChecker, rowQueryNames: ReadonlySet<string>): boolean {
   if (ts.isTypeQueryNode(node)) {
     const right = rightIdentifier(node.exprName);
     return rowQueryNames.has(right.text) && isFromPackage(right, checker, "drizzle-orm");
@@ -40,7 +40,7 @@ function isRowQueryNode(node: ts.TypeNode, checker: ts.TypeChecker, rowQueryName
 }
 
 // DFS over the written type-annotation graph. seen = symbol cycle guard.
-function nodeReachesRow(node: ts.TypeNode, checker: ts.TypeChecker, seen: Set<ts.Symbol>, rowQueryNames: Set<string>, rowModelNames: Set<string>): boolean {
+function nodeReachesRow(node: ts.TypeNode, checker: ts.TypeChecker, seen: Set<ts.Symbol>, rowQueryNames: ReadonlySet<string>, rowModelNames: ReadonlySet<string>): boolean {
   if (isRowQueryNode(node, checker, rowQueryNames)) return true;
 
   if (ts.isParenthesizedTypeNode(node)) return nodeReachesRow(node.type, checker, seen, rowQueryNames, rowModelNames);
@@ -63,7 +63,7 @@ function nodeReachesRow(node: ts.TypeNode, checker: ts.TypeChecker, seen: Set<ts
   return false;
 }
 
-function symbolReachesRow(symbol: ts.Symbol, checker: ts.TypeChecker, seen: Set<ts.Symbol>, rowQueryNames: Set<string>, rowModelNames: Set<string>): boolean {
+function symbolReachesRow(symbol: ts.Symbol, checker: ts.TypeChecker, seen: Set<ts.Symbol>, rowQueryNames: ReadonlySet<string>, rowModelNames: ReadonlySet<string>): boolean {
   const resolved = resolveSymbol(checker, symbol);
   if (seen.has(resolved)) return false;
   seen.add(resolved);
@@ -81,14 +81,15 @@ function symbolReachesRow(symbol: ts.Symbol, checker: ts.TypeChecker, seen: Set<
 export default defineRule({
   meta: { category: "architecture", description: "DB-origin types must not cross a client boundary" },
   check(ctx) {
+    const rowQueryNames = ctx.ruleOption.stringSet("rowQueryNames", ROW_QUERY_NAMES);
+    const rowModelNames = ctx.ruleOption.stringSet("rowModelNames", ROW_MODEL_NAMES);
     const isClient = hasDirective(ctx.sourceFile, "use client");
     const isServer = hasDirective(ctx.sourceFile, "use server");
     if (!isClient && !isServer) return;
     const { checker } = ctx;
-    const rowQueryNames = ctx.options.rowQueryNames ? new Set(ctx.options.rowQueryNames as string[]) : ROW_QUERY_NAMES;
-    const rowModelNames = ctx.options.rowModelNames ? new Set(ctx.options.rowModelNames as string[]) : ROW_MODEL_NAMES;
 
-    for (const fn of getExportedFunctions(ctx.sourceFile, checker)) {
+    // A nameless default export crosses the boundary as well
+    for (const fn of getAllExportedFunctions(ctx.sourceFile, checker)) {
       if (isClient) {
         const firstParam = fn.parameters[0];
         const paramType = firstParam?.type;
@@ -102,7 +103,7 @@ export default defineRule({
       }
       const retType = fn.func.type;
       if (retType && nodeReachesRow(retType, checker, new Set(), rowQueryNames, rowModelNames)) {
-        ctx.reportAt(fn.name, "Server Action returns a DB-origin type — project to a client-safe view", {
+        ctx.reportAt(fn.name ?? fn.node, "Server Action returns a DB-origin type — project to a client-safe view", {
           action: "project-client-view",
           pattern: "Return a hand-declared client-safe view, not a Drizzle row type.",
         });

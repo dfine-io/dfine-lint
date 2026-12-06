@@ -1,19 +1,20 @@
 import ts from "typescript";
+import { isFunctionNode } from "../helpers/function-complexity.js";
 
-export interface TokenizedBlock {
+export type TokenizedBlock = {
   /** Normalized token sequence */
-  tokens: string[];
+  readonly tokens: readonly string[];
   /** Original source file path */
-  file: string;
+  readonly file: string;
   /** Function/block name (if available) */
-  name: string;
+  readonly name: string;
   /** Start line */
-  line: number;
+  readonly line: number;
   /** Statement count */
-  stmtCount: number;
+  readonly stmtCount: number;
   /** Original AST node for reporting */
-  node: ts.Node;
-}
+  readonly node: ts.Node;
+};
 
 // Statement keywords and braces are no child nodes: control flow maps by node kind, operators by token kind
 const TOKEN_MAP: Partial<Record<ts.SyntaxKind, string>> = {
@@ -84,50 +85,28 @@ function tokenizeNode(node: ts.Node, tokens: string[]): void {
   ts.forEachChild(node, (child) => tokenizeNode(child, tokens));
 }
 
-function countStatements(node: ts.Node): number {
-  if (ts.isBlock(node)) return node.statements.length;
-  let count = 0;
-  ts.forEachChild(node, (child) => {
-    if (ts.isStatement(child)) count++;
-  });
-  return count;
-}
-
-function getFunctionName(node: ts.Node, sf: ts.SourceFile): string {
-  if (
-    (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) &&
-    node.name
-  ) {
-    return node.name.getText(sf);
-  }
-  if (
-    ts.isVariableDeclaration(node.parent) &&
-    ts.isIdentifier(node.parent.name)
-  ) {
-    return node.parent.name.text;
-  }
-  return "<anonymous>";
+// The name a reader knows a function by: the variable or property a function expression is bound to (foo in
+// const foo = function bar() {}), else its declared name or the one its arrow is assigned to
+function blockName(fn: ts.SignatureDeclaration, sf: ts.SourceFile): string {
+  const parent = fn.parent;
+  const holder = ts.isFunctionExpression(fn) &&
+    (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent)) ? parent : fn;
+  return ts.getNameOfDeclaration(holder)?.getText(sf) ?? "<anonymous>";
 }
 
 // Both clone rules tokenize the whole program: one pass per source file serves both
-const blockCache = new WeakMap<ts.SourceFile, TokenizedBlock[]>();
+const blockCache = new WeakMap<ts.SourceFile, readonly TokenizedBlock[]>();
 
-/** Extract all function-level blocks from a source file as tokenized sequences */
-export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
+/** Extract all function-level blocks from a source file as tokenized sequences; the array is shared, so read-only */
+export function tokenizeFile(sf: ts.SourceFile): readonly TokenizedBlock[] {
   const cached = blockCache.get(sf);
   if (cached) return cached;
   const blocks: TokenizedBlock[] = [];
 
   function visit(node: ts.Node): void {
-    let body: ts.Node | undefined;
-
-    if (ts.isFunctionDeclaration(node) && node.body) body = node.body;
-    else if (ts.isMethodDeclaration(node) && node.body) body = node.body;
-    else if (ts.isArrowFunction(node) && ts.isBlock(node.body)) body = node.body;
-    else if (ts.isFunctionExpression(node) && node.body) body = node.body;
-
-    if (body) {
-      const stmtCount = countStatements(body);
+    if (isFunctionNode(node) && node.body && ts.isBlock(node.body)) {
+      const body = node.body;
+      const stmtCount = body.statements.length;
       if (stmtCount >= 5) {
         const tokens: string[] = [];
         tokenizeNode(body, tokens);
@@ -135,7 +114,7 @@ export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
         blocks.push({
           tokens,
           file: sf.fileName,
-          name: getFunctionName(node, sf),
+          name: blockName(node, sf),
           line: line + 1,
           stmtCount,
           node,
