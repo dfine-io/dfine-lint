@@ -23,21 +23,6 @@ function isCustomElement(node: ts.Node): boolean {
   return ts.isIdentifier(tag) ? !isIntrinsicTag(tag.text) : true;
 }
 
-// The functions whose body sets a prop on a custom element, found in one walk per file with no checker query: only
-// they can forward a prop, so only they pay for the return-type check
-function forwardingScopes(sf: ts.SourceFile): ReadonlySet<ts.Node> {
-  const scopes = new Set<ts.Node>();
-  function visit(n: ts.Node): void {
-    if ((ts.isJsxAttribute(n) || ts.isJsxSpreadAttribute(n)) && isCustomElement(n.parent.parent)) {
-      // An enclosing function already marked has its own ancestors marked too
-      for (let p: ts.Node = n.parent; !ts.isSourceFile(p) && !scopes.has(p); p = p.parent) if (ts.isFunctionLike(p)) scopes.add(p);
-    }
-    ts.forEachChild(n, visit);
-  }
-  visit(sf);
-  return scopes;
-}
-
 // The body produces data through a hook-named callee, project or package: useFoo() does, userLabel() does not, and
 // react's use() reads data like one; unlike rules-of-hooks, a project useFoo() counts without a package hook inside
 // forEachChild stops at the first true
@@ -111,7 +96,14 @@ export default defineRule({
     const maxShallowProps = ctx.ruleOption.number("maxShallowProps", MAX_SHALLOW_PROPS);
     if (ctx.sourceFile.languageVariant !== ts.LanguageVariant.JSX) return;
     const checker = ctx.checker;
-    const scopes = forwardingScopes(ctx.sourceFile);
+
+    // First pass, no checker query: mark the functions whose body sets a prop on a custom element, since only they
+    // can forward one and pay for the return-type check; a marked function has its ancestors marked already
+    const scopes = new Set<ts.Node>();
+    ctx.walk((n) => {
+      if ((!ts.isJsxAttribute(n) && !ts.isJsxSpreadAttribute(n)) || !isCustomElement(n.parent.parent)) return;
+      for (let p: ts.Node = n.parent; !ts.isSourceFile(p) && !scopes.has(p); p = p.parent) if (ts.isFunctionLike(p)) scopes.add(p);
+    });
 
     ctx.walk((node) => {
       if (!ts.isFunctionDeclaration(node) && !ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;

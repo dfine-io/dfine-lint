@@ -28,9 +28,14 @@ export default defineRule({
       return !!sym && isNodeModulesDeclaration(sym);
     }
 
+    // An any value the rule reports: every one but a catch variable
+    function isUnsafeAny(node: ts.Node): boolean {
+      return isAnyType(node) && !isCatchVariable(node);
+    }
+
     // A member access on any is reported as any-member-access, so its return is not reported again
-    function isAnyMemberAccess(e: ts.Expression): boolean {
-      return ts.isPropertyAccessExpression(e) && isAnyType(e.expression) && !isCatchVariable(e.expression);
+    function isAnyMemberAccess(e: ts.PropertyAccessExpression): boolean {
+      return isUnsafeAny(e.expression);
     }
 
     // The expression a node returns: a return statement's, or the expression body of an arrow
@@ -52,8 +57,7 @@ export default defineRule({
       if (
         ts.isVariableDeclaration(node) &&
         node.initializer &&
-        isAnyType(node.initializer) &&
-        !isCatchVariable(node.initializer) &&
+        isUnsafeAny(node.initializer) &&
         !isThirdPartyCall(node.initializer)
       ) {
         report(
@@ -64,7 +68,7 @@ export default defineRule({
       }
 
       const returned = returnedExpression(node);
-      if (returned && isAnyType(returned) && !isCatchVariable(returned) && !isAnyMemberAccess(returned)) {
+      if (returned && isUnsafeAny(returned) && !(ts.isPropertyAccessExpression(returned) && isAnyMemberAccess(returned))) {
         // Skip: an explicit return type contains the any
         const fn = ts.isArrowFunction(node) ? node : ts.findAncestor(node.parent, ts.isFunctionLike);
         if (!fn?.type) report("any-return", "Add return type annotation -- returning any propagates unsafety", returned);
@@ -82,8 +86,7 @@ export default defineRule({
         ts.isCallExpression(node) &&
         !ts.isPropertyAccessExpression(node.expression) &&
         node.expression.kind !== ts.SyntaxKind.ImportKeyword &&
-        isAnyType(node.expression) &&
-        !isCatchVariable(node.expression)
+        isUnsafeAny(node.expression)
       ) {
         report(
           "any-call",

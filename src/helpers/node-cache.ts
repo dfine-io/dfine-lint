@@ -1,4 +1,4 @@
-// One answer per owner (a checker, a program or a file) and node, so a pure compiler query runs once per node;
+// One answer per owner (a checker, a program or a file) and node, or symbol, so a pure compiler query runs once;
 // each answer sits in a box, so an undefined one is kept too and the answer keeps compute's own type
 type CachedAnswer<V> = { readonly value: V };
 
