@@ -1,6 +1,6 @@
 // Flags usage of symbols annotated with @deprecated JSDoc tag.
 // Catches call expressions, property accesses, and standalone identifiers; TypeScript's lib counts like any other code.
-// Excludes self-references within the deprecated declaration itself.
+// Excludes a declaration's own name and self-references within the deprecated declaration itself.
 import ts from "typescript";
 import { defineRule, resolveSymbol, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
@@ -48,10 +48,15 @@ export default defineRule({
       });
     }
 
+    // A declaration's own name declares the symbol, so it is no use of it
+    function isDeclarationName(node: ts.Identifier): boolean {
+      return valueSymbolOf(node, ctx.checker)?.declarations?.some((d) => ts.getNameOfDeclaration(d) === node) ?? false;
+    }
+
     function reportIfDeprecated(node: ts.Identifier, name: string): void {
       const note = deprecationNote(node);
-      // The deprecation test hits a per-symbol cache; the ancestor walk only runs for a deprecated hit
-      if (note !== null && !isInOwnDeclaration(node)) reportDeprecated(node, name, note);
+      // The deprecation test hits a per-symbol cache; the name and ancestor checks only run for a deprecated hit
+      if (note !== null && !isDeclarationName(node) && !isInOwnDeclaration(node)) reportDeprecated(node, name, note);
     }
 
     ctx.walk((node) => {
@@ -77,11 +82,7 @@ export default defineRule({
         // The branches above cover a callee and a member name; an argument or a receiver is checked here
         !(ts.isCallExpression(node.parent) && node.parent.expression === node) &&
         !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) &&
-        !ts.isPropertyDeclaration(node.parent) &&
-        !ts.isMethodDeclaration(node.parent) &&
-        !ts.isFunctionDeclaration(node.parent) &&
-        !ts.isImportSpecifier(node.parent) &&
-        !ts.isParameter(node.parent)
+        !ts.isImportSpecifier(node.parent)
       ) {
         reportIfDeprecated(node, node.text);
       }
