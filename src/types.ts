@@ -188,7 +188,7 @@ export type DlintConfig = {
   /** Base branch for --branch diff comparison. Defaults to "origin/main". */
   baseBranch?: string;
   /**
-   * Calls to tag in directive-gated functions for --extract. A plain string matches a called function or method
+   * Calls to tag in directive-gated functions for --extract and the html report. A plain string matches a called function or method
    * name exactly (`select` for `db.select()`); one starting with ^ or ending with $ is a regex. A regex with more
    * than 2 quantifiers (* + ? {), more than 8 alternatives (|) or a repeated group stops the run with a config
    * error, as does one that does not compile.

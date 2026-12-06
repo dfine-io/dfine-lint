@@ -46,8 +46,8 @@ export function generateTemplate(data: ReportData): string {
     META_DATE: data.meta.generatedAt.slice(0, 10),
     SCORE_CARDS: renderScoreCards(data.scores),
     SUB_STATS: renderSubStats(data.summary),
-    FINDINGS_TABLE: renderFindingsTable(data.findingsByRule),
-    CATEGORY_TABLE: renderCategoryTable(data.findingsByRule),
+    FINDINGS_TABLE: renderFindingsTable(data.findingsByRule, data.summary.findings),
+    CATEGORY_TABLE: renderCategoryTable(data.findingsByRule, data.summary.findings),
     TOP_FILES: renderTopFiles(data.findingsByFile),
     GAP_SUMMARY: renderGapSummary(severityGroups),
     RULE_COUNT: String(data.findingsByRule.length),
@@ -106,7 +106,7 @@ function renderSubStats(s: ReportSummary): string {
     .join("");
 }
 
-function renderFindingsTable(groups: readonly FindingGroup[]): string {
+function renderFindingsTable(groups: readonly FindingGroup[], total: number): string {
   const maxCount = Math.max(...groups.map((g) => g.count));
   const rows = groups
     .map((g) => {
@@ -121,7 +121,6 @@ function renderFindingsTable(groups: readonly FindingGroup[]): string {
       );
     })
     .join("");
-  const total = groups.reduce((s, g) => s + g.count, 0);
   return (
     `<table><thead><tr><th>Rule</th><th>Category</th><th style="text-align:right">Count</th><th style="width:80px">Dist</th></tr></thead>` +
     `<tbody>${rows}</tbody><tfoot><tr><td>Total</td><td></td><td style="text-align:right">${total}</td><td></td></tr></tfoot></table>`
@@ -136,10 +135,8 @@ function countByCategory(groups: readonly FindingGroup[]): Map<string, number> {
   return cats;
 }
 
-function renderCategoryTable(groups: readonly FindingGroup[]): string {
-  const cats = countByCategory(groups);
-  const total = [...cats.values()].reduce((s, c) => s + c, 0);
-  const rows = [...cats.entries()]
+function renderCategoryTable(groups: readonly FindingGroup[], total: number): string {
+  const rows = [...countByCategory(groups).entries()]
     .sort((a, b) => b[1] - a[1])
     .map(
       ([cat, count]) =>
@@ -174,7 +171,7 @@ function renderFilterChips(groups: readonly FindingGroup[]): string {
   return [...countByCategory(groups).entries()]
     .map(
       ([cat, count]) =>
-        `<div class="chip chip-${cat} active" onclick="this.classList.toggle('active');filterRules()">${cat} <span style="opacity:0.5">${count}</span></div>`,
+        `<div class="chip chip-${esc(cat)} active" data-category="${esc(cat)}" onclick="this.classList.toggle('active');filterRules()">${esc(cat)} <span style="opacity:0.5">${count}</span></div>`,
     )
     .join("");
 }
@@ -641,7 +638,7 @@ function toggleRoute(el){var f=el.nextElementSibling;if(f)f.style.display=f.styl
 function copyPrompt(btn){var text=btn.parentElement.textContent.replace('Copy','').trim();navigator.clipboard.writeText(text);btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},1500)}
 var ruleQuery='';
 function searchRules(q){ruleQuery=q.toLowerCase();filterRules()}
-function filterRules(){var active=[];document.querySelectorAll('.chip.active').forEach(function(c){var t=c.textContent.trim().split(' ')[0];if(t)active.push(t)});document.querySelectorAll('.rule-group[data-category]').forEach(function(g){var show=active.indexOf(g.getAttribute('data-category'))>=0&&(!ruleQuery||g.textContent.toLowerCase().indexOf(ruleQuery)>=0);g.style.display=show?'':'none'});updateShowing()}
+function filterRules(){var active=[];document.querySelectorAll('.chip.active').forEach(function(c){active.push(c.getAttribute('data-category'))});document.querySelectorAll('.rule-group[data-category]').forEach(function(g){var show=active.indexOf(g.getAttribute('data-category'))>=0&&(!ruleQuery||g.textContent.toLowerCase().indexOf(ruleQuery)>=0);g.style.display=show?'':'none'});updateShowing()}
 function updateShowing(){var all=document.querySelectorAll('.rule-group[data-category]');var visible=0;all.forEach(function(g){if(g.style.display!=='none')visible++});var el=document.getElementById('rule-showing');if(el)el.textContent='Showing '+visible+' of '+all.length+' rules'}
 updateShowing();
 </script>
