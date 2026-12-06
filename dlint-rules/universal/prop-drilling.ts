@@ -2,7 +2,7 @@
 // without consuming them. A unit = a prop, a member path (handlers.a), or one {...spread}; identity
 // and callback-ness come from the type checker, so bundling/shadowing/data-rendering don't false-fire.
 import ts from "typescript";
-import { defineRule, resolveCallee, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, resolveCallee, returnsReactElement, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -100,21 +100,9 @@ export default defineRule({
     ctx.walk((node) => {
       if (!ts.isFunctionDeclaration(node) && !ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
       if (!node.body || !ts.isBlock(node.body)) return;
-
-      const hasJsxReturn = node.body.statements.some(
-        (s) =>
-          ts.isReturnStatement(s) &&
-          s.expression &&
-          (ts.isJsxElement(s.expression) ||
-            ts.isJsxSelfClosingElement(s.expression) ||
-            ts.isJsxFragment(s.expression) ||
-            ts.isParenthesizedExpression(s.expression) ||
-            ts.isConditionalExpression(s.expression))
-      );
-      if (!hasJsxReturn) return;
-
       const firstParam = node.parameters[0];
-      if (!firstParam) return;
+      // A component renders: its return type is a React element, however the return statement is written
+      if (!firstParam || !returnsReactElement(node, checker)) return;
 
       const rootSymbols = new Set<ts.Symbol>();
       const rootNames = new Set<string>();

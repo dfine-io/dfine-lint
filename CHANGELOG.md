@@ -6,9 +6,9 @@
 - Added SDK helpers `tracesToParameter`, `functionComplexity`, `isFunctionNode` and `implicitAnyReturnName`
 - Added SDK helpers `isNullishValue`, `isTypeReference` and `sharesReceiverTypes`
 - Added SDK helpers `tracesToSource`, `returnsReactElement` and `getAllExportedFunctions`
+- Added the SDK helper `isPackageTypeNamed`, which matches a package type by its name
 - Added the SDK types `FunctionComplexity`, `OptionReader` and `ExportedFunctionLike`
 - Changed `TokenizedBlock` and `ExportedFunction` fields and the `tokenizeFile` result to read-only
-- Changed `functionComplexity` to also return branches, a cognitive score, nested functions and lines
 - Changed `--file-threshold` to exit 2 on a value that is no whole number, instead of turning it off
 - Added `minSyntacticStatements` to `semantic-clone`, to match `minStatements` of `syntactic-clone`
 - Changed a wrong `ruleOptions` value like `maxDepth: "4"` to exit 2 with the rule and key, not run silently
@@ -32,6 +32,10 @@
 - Improved taint tracing through built-in conversions such as `String(x)`, `new URL(x)` or `[x].join()`
 - Improved taint tracing through `path.join`, `path.resolve`, `path.normalize` and Node's `url` helpers
 - Improved `input-validation`, `no-ssrf` and `no-db-origin-client-boundary` to check a nameless default export
+- Improved `no-async-client-component` to check `export { X }` lists and a nameless default export
+- Improved `no-page-params-unsafe-parse` to find a page exported as `export default Page` or a default arrow
+- Improved `unnecessary-use-server` to check a file whose only action is a nameless default export
+- Improved `prop-drilling` to check a component that returns its element through a variable
 - Improved the `no-non-literal-*` rules and `no-child-process` to flag input wrapped in `String(x)`
 - Improved `input-validation` on index signatures, intersections, constrained generics and `object` params
 - Improved `nested-component` to report a component mounted as a tag, a component prop or by `createElement`

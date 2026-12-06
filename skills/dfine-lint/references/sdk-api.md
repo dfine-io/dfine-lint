@@ -101,6 +101,8 @@ export default defineRule({
 | `isFromPackage(identifier, checker, "react")` | the symbol resolves into that npm package or its ambient module - a project folder `react/` does not |
 | `isLibDeclaration(symbol)` | a declaration sits in TypeScript's own `lib.*.d.ts` (e.g. global `RegExp`, `Error`) - a project file of that name does not |
 | `isTypeFromPackage(type, checker, "zod")` | the type, its alias, a union or intersection member or a base class comes from that package |
+| `isPackageTypeNamed(type, checker, "react", names)` | the type, or a member of a union written in place, goes by one of `names` (alias first, then its own name) and comes from that package: react's `ReactNode` or `ComponentType` |
+| `returnsReactElement(fn, checker)` | the function's awaited return type is one of react's element types (`JSX.Element`, `ReactElement`, `ReactNode`, `ReactPortal`), so it renders like a component; a helper returning `{ type, props, key }` does not; answered once per function |
 | `extendsLibType(type, checker, ["Error"])` | the type is or derives from one of those lib types (`class E<T> extends TypeError`) |
 | `classOrInterfaceOf(type)` | the class or interface a type instantiates (`Box<string>` reads `Box`), for `checker.getBaseTypes` |
 | `isTypeReference(type)` | a generic instance such as `Promise<T>` or `T[]`, narrowed to `ts.TypeReference` for `checker.getTypeArguments` |
@@ -124,7 +126,7 @@ export default defineRule({
 | --- | --- |
 | `isInsideLoop(node)` | runs per iteration - body, condition or update, not a once-run header such as the `for...of` iterable; stops at functions |
 | `isInConditionalBranch(node)` | inside an `if`/`else` or ternary branch, not the condition; stops at functions |
-| `functionComplexity(fn)` | nesting depth and cyclomatic complexity of a function's own body; nested functions count on their own, `&&` and `\|\|` add a path |
+| `functionComplexity(fn)` | `FunctionComplexity` of a function's own body in one walk: `depth`, cyclomatic `complexity`, `branches`, a `cognitive` score that weighs each branch by its depth, `nestedFunctions` and `lines`; nested functions count on their own, an `else if` adds no depth, `&&` and `\|\|` add a path |
 | `isFunctionNode(node)` | a function declaration or expression, an arrow or a method, never an accessor or constructor (`ts.isFunctionLike` takes every form) |
 | `isInBooleanContext(node)` | in a boolean position |
 | `isWriteTarget(expression)` | assigned (destructuring and `for...in`/`of` heads too), incremented, decremented or deleted |
@@ -170,6 +172,7 @@ export default defineRule({
 - Import the config, rule, result and extractor types from the package - `src/index.ts` lists them.
 - Expect `DlintConfig`, `RuleMeta`, `DefineRuleOptions`, `LintResult`, `ExtractorContext` there.
 - Expect `ResolvedCallee`, `ExportedFunction`, `ExportedFunctionLike` and `TokenizedBlock` there too.
+- Expect `FunctionComplexity` and `OptionReader` there as well.
 - Expect `RuleContext`, `EnhancedRuleContext`, `Advisory`, `Diagnostic` to stay unexported.
 - Expect `RuleGroup` and `SkippedRule` to stay unexported as well.
 

@@ -116,7 +116,7 @@ export function isWriteTarget(node: ts.Expression): boolean {
   return (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) && parent.initializer === target;
 }
 
-const valueSymbolCache = createNodeCache<ts.TypeChecker, ts.Identifier, ts.Symbol>();
+const valueSymbolCache = createNodeCache<ts.TypeChecker, ts.Identifier, ts.Symbol | undefined>();
 
 /** The variable an identifier names; in a shorthand property `{ a }` that is the variable a, not the property */
 export function valueSymbolOf(node: ts.Identifier, checker: ts.TypeChecker): ts.Symbol | undefined {

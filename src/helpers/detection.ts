@@ -26,8 +26,18 @@ export function isTypeFromPackage(type: ts.Type, checker: ts.TypeChecker, packag
   return !!declared && checker.getBaseTypes(declared).some((base) => isTypeFromPackage(base, checker, packageName));
 }
 
+/** TypeChecker: the type, or a member of a union written in place, goes by one of `names` (its alias or its own name)
+ *  and comes from the npm package: react's ReactNode, ComponentType or JSX.Element */
+export function isPackageTypeNamed(type: ts.Type, checker: ts.TypeChecker, packageName: string, names: ReadonlySet<string>): boolean {
+  const parts = type.isUnion() && !type.aliasSymbol ? type.types : [type];
+  return parts.some((t) => {
+    const sym = t.aliasSymbol ?? t.getSymbol();
+    return !!sym && names.has(sym.name) && isTypeFromPackage(t, checker, packageName);
+  });
+}
+
 // React's element types: a function returning one renders; a helper returning { type, props, key } or a RefObject does not
-const REACT_ELEMENT_TYPES = new Set(["Element", "ReactElement", "ReactNode", "ReactPortal"]);
+const REACT_ELEMENT_TYPES: ReadonlySet<string> = new Set(["Element", "ReactElement", "ReactNode", "ReactPortal"]);
 // Every hook call of a component asks about the same enclosing function
 const reactElementCache = createNodeCache<ts.TypeChecker, ts.SignatureDeclaration, boolean>();
 
@@ -35,14 +45,8 @@ const reactElementCache = createNodeCache<ts.TypeChecker, ts.SignatureDeclaratio
 export function returnsReactElement(fn: ts.SignatureDeclaration, checker: ts.TypeChecker): boolean {
   return reactElementCache(checker, fn, () => {
     const sig = checker.getSignatureFromDeclaration(fn);
-    if (!sig) return false;
-    const type = unwrapPromiseType(checker.getReturnTypeOfSignature(sig), checker);
-    const parts = type.isUnion() && !type.aliasSymbol ? type.types : [type];
-    return parts.some((t) => {
-      const sym = t.aliasSymbol ?? t.getSymbol();
-      return !!sym && REACT_ELEMENT_TYPES.has(sym.name) && isTypeFromPackage(t, checker, "react");
-    });
-  }) ?? false;
+    return !!sig && isPackageTypeNamed(unwrapPromiseType(checker.getReturnTypeOfSignature(sig), checker), checker, "react", REACT_ELEMENT_TYPES);
+  });
 }
 
 /** TypeChecker: walk the call chain to the stored DB handle (db, this.db, ctx.db); return the method called on it; with packageName the handle's type must come from that package */
@@ -170,7 +174,7 @@ function computeCallee(node: ts.CallExpression | ts.NewExpression | ts.TaggedTem
   };
 }
 
-const calleeCache = createNodeCache<ts.TypeChecker, ts.Node, ResolvedCallee>();
+const calleeCache = createNodeCache<ts.TypeChecker, ts.Node, ResolvedCallee | undefined>();
 
 /** TypeChecker: resolve what a call invokes, once per node; a name or path string never decides it */
 export function resolveCallee(

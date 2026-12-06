@@ -1,19 +1,7 @@
 // Flags async exported functions in "use client" files.
 // React Client Components cannot be async — causes runtime error.
 import ts from "typescript";
-import { defineRule, hasDirective, returnsReactElement } from "@dfine-io-gmbh/dlint";
-
-function isExported(node: ts.Node): boolean {
-  if (!ts.canHaveModifiers(node)) return false;
-  const mods = ts.getModifiers(node);
-  return mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
-}
-
-function isAsync(node: ts.Node): boolean {
-  if (!ts.canHaveModifiers(node)) return false;
-  const mods = ts.getModifiers(node);
-  return mods?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ?? false;
-}
+import { defineRule, getAllExportedFunctions, hasDirective, returnsReactElement } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -23,33 +11,14 @@ export default defineRule({
   check(ctx) {
     if (!hasDirective(ctx.sourceFile, "use client")) return;
 
-    for (const stmt of ctx.sourceFile.statements) {
-      // async function Component() { ... }
-      if (ts.isFunctionDeclaration(stmt) && isExported(stmt) && isAsync(stmt) && returnsReactElement(stmt, ctx.checker)) {
-        ctx.reportAt(
-          stmt,
-          `Remove async from Client Component '${stmt.name?.text ?? "anonymous"}' -- Client Components cannot be async`,
-          { action: "remove-async", pattern: "Remove async or move to Server Component", reference: "https://react.dev/reference/rsc/server-components" },
-        );
-      }
-      // export const Component = async () => { ... }
-      if (ts.isVariableStatement(stmt) && isExported(stmt)) {
-        for (const decl of stmt.declarationList.declarations) {
-          if (
-            ts.isIdentifier(decl.name) &&
-            decl.initializer &&
-            (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer)) &&
-            isAsync(decl.initializer) &&
-            returnsReactElement(decl.initializer, ctx.checker)
-          ) {
-            ctx.reportAt(
-              decl,
-              `Remove async from Client Component '${decl.name.text}' -- Client Components cannot be async`,
-              { action: "remove-async", pattern: "Remove async or move to Server Component", reference: "https://react.dev/reference/rsc/server-components" },
-            );
-          }
-        }
-      }
+    // Every export form counts: a declaration, `export { Page }`, `export default Page` and a nameless default
+    for (const fn of getAllExportedFunctions(ctx.sourceFile, ctx.checker)) {
+      if ((ts.getCombinedModifierFlags(fn.func) & ts.ModifierFlags.Async) === 0 || !returnsReactElement(fn.func, ctx.checker)) continue;
+      ctx.reportAt(
+        fn.node,
+        `Remove async from Client Component '${fn.name?.text ?? "the default export"}' -- Client Components cannot be async`,
+        { action: "remove-async", pattern: "Remove async or move to Server Component", reference: "https://react.dev/reference/rsc/server-components" },
+      );
     }
   },
 });

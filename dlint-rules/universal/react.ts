@@ -1,7 +1,7 @@
 // Enforces React patterns that compile but misbehave: components defined inside render,
 // unguarded setState in effects, and <button> without a type. Async effect callbacks are no-misused-promises'.
 import ts from "typescript";
-import { defineRule, isInConditionalBranch, isTypeFromPackage, resolveCallee, returnsReactElement, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isInConditionalBranch, isPackageTypeNamed, resolveCallee, returnsReactElement, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -11,7 +11,7 @@ const STATE_HOOKS = new Set(["useState", "useReducer", "useTransition", "useActi
 // ===========================================================================
 
 // React's component types: a prop typed with one mounts the component it is given (component={Inner})
-const REACT_COMPONENT_TYPES = new Set(["ComponentType", "ElementType", "FunctionComponent", "FC", "ComponentClass", "JSXElementConstructor"]);
+const REACT_COMPONENT_TYPES: ReadonlySet<string> = new Set(["ComponentType", "ElementType", "FunctionComponent", "FC", "ComponentClass", "JSXElementConstructor"]);
 
 // A call of react's own function `name`; React.useEffect and import aliases included
 function isReactCall(call: ts.CallExpression, checker: ts.TypeChecker, name: string): boolean {
@@ -115,11 +115,6 @@ function mountCandidates(scope: ts.Node, cache: Map<ts.Node, Map<string, ts.Iden
   return candidates;
 }
 
-function isReactComponentType(type: ts.Type, checker: ts.TypeChecker): boolean {
-  const sym = type.aliasSymbol ?? type.getSymbol();
-  return !!sym && REACT_COMPONENT_TYPES.has(sym.name) && isTypeFromPackage(type, checker, "react");
-}
-
 // React mounts the candidate: a tag always, a createElement argument when react's own createElement takes it, and a
 // prop value when the prop is typed as a component type
 function isReactMount(candidate: ts.Identifier, checker: ts.TypeChecker): boolean {
@@ -127,8 +122,7 @@ function isReactMount(candidate: ts.Identifier, checker: ts.TypeChecker): boolea
   if (ts.isCallExpression(parent)) return isReactCall(parent, checker, "createElement");
   if (!ts.isJsxExpression(parent)) return true;
   const type = checker.getContextualType(candidate);
-  const parts = type?.isUnion() && !type.aliasSymbol ? type.types : type ? [type] : [];
-  return parts.some((t) => isReactComponentType(t, checker));
+  return !!type && isPackageTypeNamed(type, checker, "react", REACT_COMPONENT_TYPES);
 }
 
 // The scope mounts the name with the same symbol; the written name prefilters, so the checker confirms only a

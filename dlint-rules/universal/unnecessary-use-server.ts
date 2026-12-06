@@ -44,9 +44,10 @@ export default defineRule({
     if (!hasDirective(ctx.sourceFile, "use server")) return;
     const modSym = ctx.checker.getSymbolAtLocation(ctx.sourceFile);
     if (!modSym) return;
+    // A value export of any form: a declaration, a list entry, or `export default <expression>`
     const hasFnExport = ctx.checker
       .getExportsOfModule(modSym)
-      .some((e) => resolveSymbol(ctx.checker, e).declarations?.some((d) => ts.isFunctionDeclaration(d) || ts.isVariableDeclaration(d)));
+      .some((e) => resolveSymbol(ctx.checker, e).declarations?.some((d) => ts.isFunctionDeclaration(d) || ts.isVariableDeclaration(d) || ts.isExportAssignment(d)));
     if (!hasFnExport) return;
 
     let index = indexCache.get(ctx.program);

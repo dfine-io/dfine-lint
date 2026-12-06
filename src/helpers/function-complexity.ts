@@ -14,15 +14,7 @@ export function isFunctionNode(
 
 // A statement that picks a path or repeats one: if, switch or a loop
 function isChoiceOrLoop(node: ts.Node): boolean {
-  return (
-    ts.isIfStatement(node) ||
-    ts.isSwitchStatement(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isWhileStatement(node) ||
-    ts.isDoStatement(node)
-  );
+  return ts.isIfStatement(node) || ts.isSwitchStatement(node) || ts.isIterationStatement(node, false);
 }
 
 // A statement that nests the code below it one level deeper

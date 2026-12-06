@@ -69,6 +69,19 @@ export function BundledForwarder({
   return <Wrap p={state.x} q={state.y} r={handlers.a} s={handlers.b} t={0} />;
 }
 
+// POSITIVE: a component that returns its element through a variable forwards just the same
+export function HeldForwarder({
+  state,
+  handlers,
+}: {
+  state: Bundle;
+  handlers: Handlers;
+}) {
+  // EXPECT: prop-drilling@73
+  const view = <Wrap p={state.x} q={state.y} r={handlers.a} s={handlers.b} t={0} />;
+  return view;
+}
+
 // POSITIVE: thin-passthrough arrows of 2 callbacks + 2 data
 export function PassthroughForwarder({
   handlers,
@@ -77,7 +90,7 @@ export function PassthroughForwarder({
   handlers: Handlers;
   state: Bundle;
 }) {
-  // EXPECT: prop-drilling@73
+  // EXPECT: prop-drilling@86
   return (
     <Wrap
       p={() => handlers.a()}
@@ -96,7 +109,7 @@ export function NonDestructured(props: {
   c: number;
   d: number;
 }) {
-  // EXPECT: prop-drilling@93
+  // EXPECT: prop-drilling@106
   return <Wrap p={props.onA} q={props.onB} r={props.c} s={props.d} t={0} />;
 }
 
@@ -110,7 +123,7 @@ export function MixedForwarder({
   state: Bundle;
   extra: { s: unknown };
 }) {
-  // EXPECT: prop-drilling@104
+  // EXPECT: prop-drilling@117
   return <Wrap p={handlers.a} q={handlers.b} r={state.x} t={0} {...extra} />;
 }
 
@@ -249,7 +262,7 @@ declare function useful(): number;
 declare function user(): string;
 export function NotAHookForwarder({ onA, onB, onC, onD }: { onA: () => void; onB: () => void; onC: () => void; onD: () => void }) {
   void [useful(), user()];
-  return <Wrap p={onA} q={onB} r={onC} s={onD} t={0} />; // EXPECT: prop-drilling@250
+  return <Wrap p={onA} q={onB} r={onC} s={onD} t={0} />; // EXPECT: prop-drilling@263
 }
 
 // NEGATIVE: react's use() reads data like a hook, so this component generates data and stays under the shallow cap

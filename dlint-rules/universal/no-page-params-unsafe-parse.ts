@@ -1,7 +1,7 @@
 // Blocks a throwing Zod parse of Next.js page params: invalid URL input must reach notFound(), not a 500.
 // The zod call resolves through resolveCallee; tracesToSource follows params as the taint rules follow input.
 import ts from "typescript";
-import { defineRule, resolveCallee, tracesToSource } from "@dfine-io-gmbh/dlint";
+import { defineRule, getAllExportedFunctions, resolveCallee, resolveSymbol, tracesToSource } from "@dfine-io-gmbh/dlint";
 
 const THROWING_PARSE_NAMES = new Set(["parse", "parseAsync"]);
 
@@ -42,11 +42,13 @@ export default defineRule({
   },
   check(ctx) {
     const { sourceFile, checker } = ctx;
-    for (const stmt of sourceFile.statements) {
-      if (!ts.isFunctionDeclaration(stmt) || !stmt.body) continue;
-      const isDefaultExport = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
-      if (!isDefaultExport) continue;
-      const propsParam = pagePropsParameter(stmt, checker);
+    // The page is the default export in any form: export default function, export default Page, a default arrow
+    const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
+    const defaultExport = moduleSymbol && checker.tryGetMemberInModuleExports(ts.InternalSymbolName.Default, moduleSymbol);
+    const defaultDecls = new Set<ts.Node>(defaultExport ? resolveSymbol(checker, defaultExport).declarations : []);
+    for (const fn of getAllExportedFunctions(sourceFile, checker)) {
+      if (!fn.body || !defaultDecls.has(fn.node)) continue;
+      const propsParam = pagePropsParameter(fn.func, checker);
       if (!propsParam) continue;
       const paramDecls = collectPageParamDecls(propsParam);
       if (paramDecls.size === 0) continue;
@@ -70,7 +72,7 @@ export default defineRule({
         }
         ts.forEachChild(node, visit);
       }
-      visit(stmt.body);
+      visit(fn.body);
     }
   },
 });

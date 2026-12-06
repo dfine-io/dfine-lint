@@ -70,6 +70,7 @@ export {
   returnTypeHasProperties,
   isFromPackage,
   isTypeFromPackage,
+  isPackageTypeNamed,
   resolveCallee,
   returnsReactElement,
 } from "./helpers/detection.js";

@@ -5,7 +5,7 @@ import { isFunctionNode } from "./function-complexity.js";
 
 const callBodyCache = new WeakMap<ts.Symbol, ts.Block | null>();
 const resolutionCaches = new WeakMap<ts.Program, ts.ModuleResolutionCache>();
-const resolvedImportCache = createNodeCache<ts.Program, ts.StringLiteralLike, ts.ResolvedModuleFull>();
+const resolvedImportCache = createNodeCache<ts.Program, ts.StringLiteralLike, ts.ResolvedModuleFull | undefined>();
 const valueImportCache = createNodeCache<ts.Program, ts.SourceFile, readonly ts.StringLiteral[]>();
 
 /** Resolve an import specifier the way its program does (resolution mode included), once per specifier node */
@@ -55,11 +55,11 @@ export function collectValueImports(program: ts.Program, sf: ts.SourceFile): rea
     };
     visit(sf);
     return literals;
-  }) ?? [];
+  });
 }
 
-// The block body a declaration names: a function, method, accessor or constructor's own, or that of the arrow or
-// function expression a variable holds
+// The block body a call target declares: a function or method's own, or that of the arrow or function expression a
+// variable holds
 function extractBody(decl: ts.Declaration): ts.Block | null {
   const fn = ts.isVariableDeclaration(decl) ? decl.initializer : decl;
   return fn && isFunctionNode(fn) && fn.body && ts.isBlock(fn.body) ? fn.body : null;

@@ -18,7 +18,7 @@ function receiverSymbols(node: ts.Node, checker: ts.TypeChecker): ReadonlySet<ts
     }
     scan(node);
     return symbols;
-  }) ?? new Set();
+  });
 }
 
 /** True when two code blocks call methods on a common receiver type, or either calls none: clones within one domain */

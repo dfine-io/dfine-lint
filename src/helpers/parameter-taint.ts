@@ -31,7 +31,7 @@ function isParameterSource(decl: ts.Declaration): boolean {
  *  ends it, `path.basename`, a project function or a package, and a variable's later assignments are never read.
  *  Answered once per node. */
 export function tracesToParameter(node: ts.Node, checker: ts.TypeChecker): boolean {
-  return taintCache(checker, node, () => tracesToSource(node, checker, isParameterSource)) ?? false;
+  return taintCache(checker, node, () => tracesToSource(node, checker, isParameterSource));
 }
 
 /** True when an expression carries the value of a declaration `isSource` accepts, traced the way

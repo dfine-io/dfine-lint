@@ -188,7 +188,7 @@ These constraints need types and cross-file information, so a text-based linter 
 
 `no-secrets` flags hardcoded credentials in string literals: keys for AWS, GitHub, Stripe, Google, Slack, 1Password, Anthropic and dozens more vendors, plus private keys. The [pattern set](assets/secret-patterns.json) is forked from [gitleaks](https://github.com/gitleaks/gitleaks) and keeps only formats that are unambiguous by prefix, with no entropy guessing; formats that are not secrets (ARNs, public or publishable keys, URLs) are dropped. Every pattern uses bounded quantifiers, so matching stays linear and cannot hang on crafted input (ReDoS), even on a 60 KB minified or base64 literal. Each pattern is checked against its own examples when it loads, and all matching happens locally.
 
-**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-ssrf`, `no-child-process`, `no-non-literal-*`) and the page-param check are best-effort checks within one function. They follow input through destructuring, a local variable's initial value, property reads, casts, templates, `+`, `?:`, `??`, `||` built-in conversions such as `String(x)`, `url.trim()` or `[x].join()`, `path.join`, `path.resolve`, `path.normalize` and Node's `url` helpers. They do not follow your own helper functions, a package call, `path.basename` (which strips the directories a traversal needs), or a later assignment to a variable. Treat both as one layer of defense, not as proof that the code is clean.
+**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-ssrf`, `no-child-process`, `no-non-literal-*`) and the page-param check are best-effort checks within one function. They follow input through destructuring, a local variable's initial value, property reads, casts, templates, `+`, `?:`, `??`, `||`, built-in conversions such as `String(x)`, `url.trim()` or `[x].join()`, `path.join`, `path.resolve`, `path.normalize` and Node's `url` helpers. They do not follow your own helper functions, a package call, `path.basename` (which strips the directories a traversal needs), or a later assignment to a variable. Treat both as one layer of defense, not as proof that the code is clean.
 
 ## HTML report
 
@@ -346,12 +346,14 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `isProjectSourceFile`       | Project code: no `.d.ts`, no installed package (workspaces in) |
 | `resolveCallee`             | What a call invokes: symbol, name, lib, package, module, global |
 | `isTypeFromPackage`         | Is the type (or a member or base) declared in that package?  |
+| `isPackageTypeNamed`        | Is the type one of these named types of that package?        |
+| `returnsReactElement`       | Does the function return a React element, as a component does? |
 | `extendsLibType`            | Is the type a lib type such as `Error`, or derived from one? |
 | `classOrInterfaceOf`        | The class or interface a (generic) type instantiates         |
 | `isTypeReference`           | Generic instance like `Promise<T>`, for `getTypeArguments`?  |
 | `isNullishValue`            | Expression always `null` or `undefined`, `void 0` included?  |
 | `isInConditionalBranch`     | Inside an `if`/`else` or ternary branch, not the condition?  |
-| `functionComplexity`        | Nesting depth and cyclomatic complexity of one function      |
+| `functionComplexity`        | Depth, cyclomatic and cognitive score, branches, lines of one function |
 | `isFunctionNode`            | Function, arrow or method, no accessor or constructor?       |
 | `isInBooleanContext`        | Is the node in a boolean position?                           |
 | `resolveSymbol`             | Cross-file symbol resolution via TypeChecker                 |
