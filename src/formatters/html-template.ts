@@ -4,12 +4,13 @@
 import { basename } from "node:path";
 import type {
   ReportData,
+  ReportSummary,
   FileFindings,
   FindingGroup,
   GapItem,
   ScoreCard,
 } from "./html-data.js";
-import type { GapSeverity } from "../types.js";
+import type { GapSeverity } from "../extractor-types.js";
 import { GAP_SEVERITIES } from "../core/constants.js";
 import { esc } from "./esc.js";
 
@@ -82,7 +83,7 @@ function renderScoreCards(scores: readonly ScoreCard[]): string {
     .join("");
 }
 
-function renderSubStats(s: ReportData["summary"]): string {
+function renderSubStats(s: ReportSummary): string {
   const items = [
     { num: s.files, lbl: "Files" },
     { num: s.rules, lbl: "Rules" },
@@ -173,15 +174,15 @@ function renderFilterChips(groups: readonly FindingGroup[]): string {
     .join("");
 }
 
+// One finding of a rule in a file, as the rule groups list it
+type Violation = { line: number; message: string };
+
 function renderRuleGroups(
   byFile: readonly FileFindings[],
   analyzed: readonly AnalyzedRule[],
 ): string {
   // Build: rule → {category, files: {route → {file → violations[]}}}
-  const ruleFileMap = new Map<
-    string,
-    Map<string, Map<string, { line: number; message: string }[]>>
-  >();
+  const ruleFileMap = new Map<string, Map<string, Map<string, Violation[]>>>();
   for (const ff of byFile) {
     const route = extractRoute(ff.file);
     for (const f of ff.findings) {
@@ -438,10 +439,15 @@ type RuleAnalysis = {
   description: string;
   count: number;
   fileCount: number;
-  subChecks: { pattern: string; count: number }[];
-  topFiles: { path: string; shortName: string; count: number }[];
+  subChecks: SubCheckCount[];
+  topFiles: FileCount[];
   allFilePaths: string[];
 };
+
+// How often one message pattern of a rule occurs
+type SubCheckCount = { pattern: string; count: number };
+// How many findings of a rule one file holds
+type FileCount = { path: string; shortName: string; count: number };
 
 type AnalyzedRule = { group: FindingGroup; analysis: RuleAnalysis; prompt: string };
 // Per rule: how often each message pattern fires, and in which files

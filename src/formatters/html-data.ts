@@ -1,13 +1,5 @@
-import type {
-  LintResult,
-  ExtractResult,
-  RuleDefinition,
-  ExtractorDefinition,
-  DashboardAdapter,
-  FunctionTag,
-  GapSeverity,
-  Severity,
-} from "../types.js";
+import type { LintResult, RuleDefinition, Severity } from "../types.js";
+import type { ExtractResult, ExtractorDefinition, DashboardAdapter, FunctionTag, GapSeverity } from "../extractor-types.js";
 import { basename } from "node:path";
 import { GAP_SEVERITIES } from "../core/constants.js";
 
@@ -50,21 +42,25 @@ export type FindingGroup = {
 };
 
 export type ReportData = {
-  meta: { generatedAt: string; projectPath: string };
+  meta: ReportMeta;
   scores: ScoreCard[];
   findingsByRule: FindingGroup[];
   findingsByFile: FileFindings[];
   gaps: GapItem[];
   prompts: PromptBlock[];
-  summary: {
-    files: number;
-    rules: number;
-    findings: number;
-    // Exported functions in files with the configured directive; the key stays, as the report's .json sibling is output
-    actions: number;
-    fixable: number;
-    categories: number;
-  };
+  summary: ReportSummary;
+};
+
+type ReportMeta = { generatedAt: string; projectPath: string };
+
+export type ReportSummary = {
+  files: number;
+  rules: number;
+  findings: number;
+  // Exported functions in files with the configured directive; the key stays, as the report's .json sibling is output
+  actions: number;
+  fixable: number;
+  categories: number;
 };
 
 type FileFinding = {
@@ -160,12 +156,14 @@ function buildFindingsPerFile(
     .sort((a, b) => b.findings.length - a.findings.length);
 }
 
+// Per rule: its finding count and whether any finding is an error
+type FindingTally = { count: number; hasError: boolean };
+
 function buildFindings(
   lint: LintResult,
   ruleById: ReadonlyMap<string, RuleDefinition>,
 ): FindingGroup[] {
-  // Per rule: its finding count and whether any finding is an error
-  const tallies = new Map<string, { count: number; hasError: boolean }>();
+  const tallies = new Map<string, FindingTally>();
   for (const d of lint.diagnostics) {
     const tally = tallies.get(d.rule) ?? { count: 0, hasError: false };
     tallies.set(d.rule, { count: tally.count + 1, hasError: tally.hasError || d.severity === "error" });

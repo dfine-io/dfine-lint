@@ -3,7 +3,8 @@ import { basename, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { createJiti } from "jiti";
 import { BUNDLED_RULES_DIR, PACKAGE_ROOT } from "../core/constants.js";
-import type { DlintConfig, RuleDefinition, ExtractorDefinition, SkippedRule } from "../types.js";
+import type { DlintConfig, RuleDefinition, SkippedRule } from "../types.js";
+import type { ExtractorDefinition } from "../extractor-types.js";
 import { severityPolicy, type SeverityPolicy } from "./severity.js";
 
 // Consumer project rules (.dlint/rules/*.ts) are jiti-loaded from the CONSUMER's directory, so their bare
@@ -43,10 +44,16 @@ function collectRuleFiles(dir: string): string[] {
   return files;
 }
 
+// A module a jiti import returns, read through its default export
+type DefaultExport<T> = { default?: T };
+
+// The rules that run, the files skipped with their reason, the ids the config turned off, and the severity policy
+type LoadedRules = { rules: RuleDefinition[]; skipped: SkippedRule[]; disabled: string[]; severity: SeverityPolicy };
+
 export async function loadRules(
   projectPath: string,
   config: DlintConfig
-): Promise<{ rules: RuleDefinition[]; skipped: SkippedRule[]; disabled: string[]; severity: SeverityPolicy }> {
+): Promise<LoadedRules> {
   // Bundled universal rules ship with the package and load by default; project rules
   // (rulesDir) are additive and override a bundled rule with the same id.
   const dirs: string[] = [];
@@ -68,7 +75,7 @@ export async function loadRules(
     for (const filePath of collectRuleFiles(dir)) {
       let rule: RuleDefinition | undefined;
       try {
-        const mod = await (dir === BUNDLED_RULES_DIR ? bundledJiti : jiti).import<{ default?: RuleDefinition }>(filePath);
+        const mod = await (dir === BUNDLED_RULES_DIR ? bundledJiti : jiti).import<DefaultExport<RuleDefinition>>(filePath);
         rule = mod.default;
       } catch (err) {
         const first = (err instanceof Error ? err.message : String(err)).split("\n")[0];
@@ -118,7 +125,7 @@ export async function loadExtractors(
   const projectExtractors: ExtractorDefinition[] = [];
 
   for (const filePath of filePaths) {
-    const mod = await jiti.import<{ default?: ExtractorDefinition }>(filePath);
+    const mod = await jiti.import<DefaultExport<ExtractorDefinition>>(filePath);
     const def = mod.default;
     if (!def?.id || !def?.extract) {
       const relPath = filePath.replace(dir + "/", "");

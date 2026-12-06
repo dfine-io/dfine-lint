@@ -1,4 +1,4 @@
-import type { ExtractorDefinition, ExtractorContext, DashboardAdapter } from "../types.js";
+import type { ExtractorDefinition, ExtractorContext, DashboardAdapter } from "../extractor-types.js";
 
 type DefineExtractorOptions<T> = {
   id: string;

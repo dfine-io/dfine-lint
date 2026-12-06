@@ -9,11 +9,17 @@ export type {
   LintResult,
   CliOptions,
   TextChange,
+  ComplexityMetrics,
+  TypeDeclarationMember,
+  TypeDeclaration,
+  ReferenceIndex,
+  LintTimings,
+} from "./types.js";
+export type {
   ExtractorDefinition,
   ExtractorContext,
   FunctionTag,
   ExtractResult,
-  ComplexityMetrics,
   FunctionConsumption,
   DuplicationCandidate,
   DeadExport,
@@ -21,11 +27,7 @@ export type {
   ScoreDefinition,
   GapDefinition,
   NodeViewConfig,
-  TypeDeclarationMember,
-  TypeDeclaration,
-  ReferenceIndex,
-  LintTimings,
-} from "./types.js";
+} from "./extractor-types.js";
 export {
   hasDirective,
   getExportedFunctions,

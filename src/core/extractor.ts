@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import type { ExtractorDefinition, ExtractResult, CliOptions, DlintConfig } from "../types.js";
+import type { CliOptions, DlintConfig } from "../types.js";
+import type { ExtractorDefinition, ExtractResult } from "../extractor-types.js";
 import { createProgram } from "./program.js";
 import { collectFiles } from "./scanner.js";
 
@@ -14,7 +15,7 @@ export function extract(
   const program = createProgram(opts.path, config.tsconfig);
   const checker = program.getTypeChecker();
   const sourceFiles = files.flatMap((f) => program.getSourceFile(join(opts.path, f)) ?? []);
-  const results: Record<string, { items: unknown[]; count: number }> = {};
+  const results: ExtractResult["extractors"] = {};
 
   for (const extractor of extractors) {
     const items = sourceFiles.flatMap((sourceFile) =>

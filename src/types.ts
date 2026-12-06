@@ -1,10 +1,9 @@
 import type ts from "typescript";
 import type { OptionReader } from "./helpers/option-reader.js";
-import type { GAP_SEVERITIES, OUTPUT_FORMATS } from "./core/constants.js";
+import type { OUTPUT_FORMATS } from "./core/constants.js";
 
 export type Severity = "error" | "warning";
 
-export type GapSeverity = (typeof GAP_SEVERITIES)[number];
 type DeclarationKind = "enum" | "interface" | "type-alias" | "constant" | "function";
 
 export type TextChange = {
@@ -105,9 +104,21 @@ export type LintResult = {
 
 /** Run time per phase and per rule, slowest rule first; `types` is the checker work --benchmark does up front */
 export type LintTimings = {
-  phases: { files: number; program: number; types: number; references: number; rules: number; /** @deprecated always 0 since dlint writes no build info; removed in 2.0 */ cache: number };
-  rules: { ruleId: string; ms: number }[];
+  phases: PhaseTimings;
+  rules: RuleTiming[];
 };
+
+type PhaseTimings = {
+  files: number;
+  program: number;
+  types: number;
+  references: number;
+  rules: number;
+  /** @deprecated always 0 since dlint writes no build info; removed in 2.0 */
+  cache: number;
+};
+
+type RuleTiming = { ruleId: string; ms: number };
 
 export type SkippedRule = {
   /** Rule file that could not be loaded, e.g. "my-rule.ts". */
@@ -199,62 +210,6 @@ export type TypeDeclaration = {
   returnType?: string;
 };
 
-export type ExtractorContext = {
-  program: ts.Program;
-  checker: ts.TypeChecker;
-  sourceFile: ts.SourceFile;
-  tags: readonly string[];
-  directive: string;
-};
-
-export type ExtractorDefinition = {
-  id: string;
-  name: string;
-  extract: (ctx: ExtractorContext) => unknown[];
-  /** Opaque at collection level — typed via defineExtractor<T> at authoring level */
-  dashboard?: unknown;
-};
-
-export type FunctionConsumption = {
-  name: string;
-  filePath: string;
-  line: number;
-  callTargets: readonly { name: string; file: string }[];
-  dbTables: readonly string[];
-  bodyHash: string;
-  tokenCount: number;
-};
-
-export type DuplicationCandidate = {
-  funcA: { name: string; file: string; line: number };
-  funcB: { name: string; file: string; line: number };
-  score: number;
-  sharedCalls: readonly string[];
-  sharedTables: readonly string[];
-  hashMatch: boolean;
-};
-
-export type DeadExport = {
-  name: string;
-  file: string;
-  line: number;
-  tokenCount: number;
-};
-
-export type FunctionTag = {
-  functionName: string;
-  filePath: string;
-  tags: readonly string[];
-  returnType: string;
-  callsExports: readonly string[];
-};
-
-export type ExtractResult = {
-  extractors: Record<string, { items: readonly unknown[]; count: number }>;
-  fileCount: number;
-  durationMs: number;
-};
-
 export type ComplexityMetrics = {
   functionName: string;
   filePath: string;
@@ -266,33 +221,4 @@ export type ComplexityMetrics = {
   parameterCount: number;
   helperFunctionCount: number;
   branchCount: number;
-};
-
-export type ScoreDefinition<T = unknown> = {
-  label: string;
-  count: (items: readonly T[]) => number;
-  total: (items: readonly T[]) => number;
-  source: string;
-};
-
-export type GapDefinition<T = unknown> = {
-  condition: (item: T) => boolean;
-  severity: GapSeverity;
-  issue: string | ((item: T) => string);
-  fixHint: string;
-};
-
-export type NodeViewConfig<T = unknown> = {
-  label: (item: T) => string;
-  group: (item: T) => string;
-  color: (item: T) => string;
-  badges: (item: T) => readonly { text: string; type: string }[];
-  detail: (item: T) => Record<string, string>;
-  filePath: (item: T) => string;
-};
-
-export type DashboardAdapter<T = unknown> = {
-  scores?: readonly ScoreDefinition<T>[];
-  gaps?: readonly GapDefinition<T>[];
-  nodeView?: NodeViewConfig<T>;
 };

@@ -2,7 +2,7 @@ import ts from "typescript";
 import { defineExtractor } from "../helpers/define-extractor.js";
 import { hasDirective, getExportedFunctions } from "../core/program.js";
 import { unwrapPromiseType } from "../helpers/ast.js";
-import type { FunctionTag } from "../types.js";
+import type { FunctionTag } from "../extractor-types.js";
 
 function collectCallNames(body: ts.Node): Set<string> {
   const names = new Set<string>();
