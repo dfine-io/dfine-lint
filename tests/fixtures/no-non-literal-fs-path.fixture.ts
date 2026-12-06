@@ -54,6 +54,11 @@ export function readUnder(base: string, name: string) {
   return readFileSync(nodePath.join(base, name)); // EXPECT: no-non-literal-fs-path
 }
 
+// NEGATIVE: path.basename strips the directories a traversal needs, so the joined path carries no input
+export function readBase(name: string) {
+  return readFileSync(nodePath.join("/srv/files", nodePath.basename(name)));
+}
+
 // NEGATIVE: a local object shaped like fs is not Node's fs
 const localFs = { readFileSync: (p: string) => p };
 export function readLocal(p: string) {

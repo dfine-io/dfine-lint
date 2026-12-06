@@ -128,6 +128,12 @@ export async function parsesBuilt(input: Nested) {
   return result.success ? result.data : null;
 }
 
+// NEGATIVE: zod's free z.safeParse(schema, value) reads the param as its second argument
+export async function freeParse(input: Nested) {
+  const result = z.safeParse(Schema, input);
+  return result.success ? result.data : null;
+}
+
 // POSITIVE: a nameless default export is a Server Action as well
 export default async function (input: Nested) { // EXPECT: input-validation
   return input;

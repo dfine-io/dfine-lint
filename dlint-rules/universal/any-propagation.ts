@@ -28,6 +28,11 @@ export default defineRule({
       return !!sym && isNodeModulesDeclaration(sym);
     }
 
+    // A member access on any is reported as any-member-access, so its return is not reported again
+    function isAnyMemberAccess(e: ts.Expression): boolean {
+      return ts.isPropertyAccessExpression(e) && isAnyType(e.expression) && !isCatchVariable(e.expression);
+    }
+
     // The expression a node returns: a return statement's, or the expression body of an arrow
     function returnedExpression(node: ts.Node): ts.Expression | undefined {
       if (ts.isReturnStatement(node)) return node.expression;
@@ -59,9 +64,6 @@ export default defineRule({
       }
 
       const returned = returnedExpression(node);
-      // A member access on any is reported as any-member-access below, so its return is not reported again
-      const isAnyMemberAccess = (e: ts.Expression): boolean =>
-        ts.isPropertyAccessExpression(e) && isAnyType(e.expression) && !isCatchVariable(e.expression);
       if (returned && isAnyType(returned) && !isCatchVariable(returned) && !isAnyMemberAccess(returned)) {
         // Skip: an explicit return type contains the any
         const fn = ts.isArrowFunction(node) ? node : ts.findAncestor(node.parent, ts.isFunctionLike);

@@ -7,7 +7,7 @@
 - Added SDK helpers `isNullishValue`, `isTypeReference` and `sharesReceiverTypes`
 - Added SDK helpers `tracesToSource`, `returnsReactElement` and `getAllExportedFunctions`
 - Added the SDK types `FunctionComplexity`, `OptionReader` and `ExportedFunctionLike`
-- Changed `TokenizedBlock` fields and the `tokenizeFile` result to read-only, since the blocks are shared
+- Changed `TokenizedBlock` and `ExportedFunction` fields and the `tokenizeFile` result to read-only
 - Changed `functionComplexity` to also return branches, a cognitive score, nested functions and lines
 - Changed `--file-threshold` to exit 2 on a value that is no whole number, instead of turning it off
 - Added `minSyntacticStatements` to `semantic-clone`, to match `minStatements` of `syntactic-clone`
@@ -30,7 +30,7 @@
 - Improved the taint rules and the page-param check to follow input through destructuring and casts
 - Improved taint tracing through local consts, `satisfies`, templates, `+`, `?:`, `??` and `||`
 - Improved taint tracing through built-in conversions such as `String(x)`, `new URL(x)` or `[x].join()`
-- Improved taint tracing through Node's `path` and `url` helpers, so `path.join(base, p)` stays input
+- Improved taint tracing through `path.join`, `path.resolve`, `path.normalize` and Node's `url` helpers
 - Improved `input-validation`, `no-ssrf` and `no-db-origin-client-boundary` to check a nameless default export
 - Improved the `no-non-literal-*` rules and `no-child-process` to flag input wrapped in `String(x)`
 - Improved `input-validation` on index signatures, intersections, constrained generics and `object` params
@@ -55,7 +55,7 @@
 - Fixed the html report to keep `$` patterns and `{{...}}` in finding text as written
 - Fixed the Prompts and Categories counts, extractor scores and json `summary.actions` of the html report
 - Fixed rule and extractor paths on Windows
-- Fixed the complexity extractor to report the same cyclomatic, nesting and line numbers as `complexity`
+- Fixed the complexity extractor to measure only a function's own body, the way the `complexity` rule does
 - Fixed `complexity` counting an else-if chain as nesting
 - Fixed `nested-component` reporting a component a factory defines once
 - Fixed `react` treating a setter as synced when it reads only a sibling of a dependency path

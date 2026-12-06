@@ -63,16 +63,17 @@ export function hasDirective(sourceFile: ts.SourceFile, directive: string): bool
   return false;
 }
 
+/** An exported function as getExportedFunctions returns it: its name, the declaration it is exported by, the function */
 export type ExportedFunction = {
-  name: ts.Identifier;
-  node: ts.Node;
-  func: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
-  body: ts.ConciseBody | undefined;
-  parameters: ts.NodeArray<ts.ParameterDeclaration>;
+  readonly name: ts.Identifier;
+  readonly node: ts.Node;
+  readonly func: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
+  readonly body: ts.ConciseBody | undefined;
+  readonly parameters: ts.NodeArray<ts.ParameterDeclaration>;
 };
 
 /** An exported function as getAllExportedFunctions returns it: `name` is undefined only for a nameless default export */
-export type ExportedFunctionLike = Omit<ExportedFunction, "name"> & { name: ts.Identifier | undefined };
+export type ExportedFunctionLike = Omit<ExportedFunction, "name"> & { readonly name: ts.Identifier | undefined };
 
 /** Every function a file exports: each one getExportedFunctions returns, plus a nameless default export
  *  (`export default async function (x) {}`, `export default async (x) => {}`) whose `name` is undefined */

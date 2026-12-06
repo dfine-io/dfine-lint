@@ -14,16 +14,22 @@ const MAX_PARAMS = 4;
 const MAX_CALLBACKS = 3;
 // ===========================================================================
 
-function measureCallbackDepth(root: ts.Node): number {
+// The deepest callback nesting below a function; a nested function is measured once per file and its depth reused by
+// every function around it, so a file costs one pass, not one per nesting level
+function measureCallbackDepth(root: ts.Node, measured: Map<ts.Node, number>): number {
+  const known = measured.get(root);
+  if (known !== undefined) return known;
   let maxDepth = 0;
   function walk(n: ts.Node, depth: number): void {
-    const isCallback =
-      (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && ts.isCallExpression(n.parent);
-    const nextDepth = isCallback ? depth + 1 : depth;
-    if (nextDepth > maxDepth) maxDepth = nextDepth;
-    ts.forEachChild(n, (child) => walk(child, nextDepth));
+    if (ts.isFunctionLike(n)) {
+      const isCallback = (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && ts.isCallExpression(n.parent);
+      maxDepth = Math.max(maxDepth, depth + (isCallback ? 1 : 0) + measureCallbackDepth(n, measured));
+      return;
+    }
+    ts.forEachChild(n, (child) => walk(child, depth));
   }
   ts.forEachChild(root, (child) => walk(child, 0));
+  measured.set(root, maxDepth);
   return maxDepth;
 }
 
@@ -49,6 +55,7 @@ export default defineRule({
     const maxLines = ctx.ruleOption.number("maxLines", MAX_LINES);
     const maxParams = ctx.ruleOption.number("maxParams", MAX_PARAMS);
     const maxCallbacks = ctx.ruleOption.number("maxCallbacks", MAX_CALLBACKS);
+    const callbackDepths = new Map<ts.Node, number>();
 
     ctx.walk((node) => {
       // A unit complexity is measured on: a function, an arrow, a method, an accessor or a constructor
@@ -92,7 +99,7 @@ export default defineRule({
         });
       }
 
-      const callbackDepth = measureCallbackDepth(node);
+      const callbackDepth = measureCallbackDepth(node, callbackDepths);
       if (callbackDepth > maxCallbacks) {
         ctx.reportAt(node, `Extract callbacks from ${name} -- ${callbackDepth} levels exceed max ${maxCallbacks}`, {
           action: "reduce-callbacks",

@@ -28,17 +28,21 @@ export function isTypeFromPackage(type: ts.Type, checker: ts.TypeChecker, packag
 
 // React's element types: a function returning one renders; a helper returning { type, props, key } or a RefObject does not
 const REACT_ELEMENT_TYPES = new Set(["Element", "ReactElement", "ReactNode", "ReactPortal"]);
+// Every hook call of a component asks about the same enclosing function
+const reactElementCache = createNodeCache<ts.TypeChecker, ts.SignatureDeclaration, boolean>();
 
-/** TypeChecker: the function's awaited return type is one of react's element types, so it renders like a component or a render method */
+/** TypeChecker: the function's awaited return type is one of react's element types, so it renders like a component or a render method; answered once per function */
 export function returnsReactElement(fn: ts.SignatureDeclaration, checker: ts.TypeChecker): boolean {
-  const sig = checker.getSignatureFromDeclaration(fn);
-  if (!sig) return false;
-  const type = unwrapPromiseType(checker.getReturnTypeOfSignature(sig), checker);
-  const parts = type.isUnion() && !type.aliasSymbol ? type.types : [type];
-  return parts.some((t) => {
-    const sym = t.aliasSymbol ?? t.getSymbol();
-    return !!sym && REACT_ELEMENT_TYPES.has(sym.name) && isTypeFromPackage(t, checker, "react");
-  });
+  return reactElementCache(checker, fn, () => {
+    const sig = checker.getSignatureFromDeclaration(fn);
+    if (!sig) return false;
+    const type = unwrapPromiseType(checker.getReturnTypeOfSignature(sig), checker);
+    const parts = type.isUnion() && !type.aliasSymbol ? type.types : [type];
+    return parts.some((t) => {
+      const sym = t.aliasSymbol ?? t.getSymbol();
+      return !!sym && REACT_ELEMENT_TYPES.has(sym.name) && isTypeFromPackage(t, checker, "react");
+    });
+  }) ?? false;
 }
 
 /** TypeChecker: walk the call chain to the stored DB handle (db, this.db, ctx.db); return the method called on it; with packageName the handle's type must come from that package */

@@ -84,50 +84,60 @@ function isMemoCallback(fn: ts.Node, checker: ts.TypeChecker): boolean {
   return ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn) && isReactCall(fn.parent, checker, "useMemo");
 }
 
-// A component handed to React as a value: createElement(Inner), or a prop typed as a component type (component={Inner})
-function mountedValue(n: ts.Node, checker: ts.TypeChecker): ts.Identifier | undefined {
-  if (ts.isCallExpression(n)) {
-    const [first] = n.arguments;
-    // The written name only prefilters; react's own createElement decides
-    const name = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : n.expression.getText();
-    return first && ts.isIdentifier(first) && name === "createElement" && isReactCall(n, checker, "createElement") ? first : undefined;
-  }
-  if (!ts.isJsxExpression(n) || !n.expression || !ts.isIdentifier(n.expression) || !ts.isJsxAttribute(n.parent)) return undefined;
-  const type = checker.getContextualType(n.expression);
-  const parts = type?.isUnion() && !type.aliasSymbol ? type.types : type ? [type] : [];
-  const isComponentType = (t: ts.Type): boolean => {
-    const sym = t.aliasSymbol ?? t.getSymbol();
-    return !!sym && REACT_COMPONENT_TYPES.has(sym.name) && isTypeFromPackage(t, checker, "react");
-  };
-  return parts.some(isComponentType) ? n.expression : undefined;
+// A name React may mount, by its written form: a tag (<Inner />), a prop's identifier value (component={Inner}) or
+// the first argument of a call written createElement; a helper called as row() is none
+function mountCandidate(n: ts.Node): ts.Identifier | undefined {
+  if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName)) return n.tagName;
+  if (ts.isJsxExpression(n) && n.expression && ts.isIdentifier(n.expression) && ts.isJsxAttribute(n.parent)) return n.expression;
+  if (!ts.isCallExpression(n)) return undefined;
+  const callee = n.expression;
+  const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+  const [first] = n.arguments;
+  return name === "createElement" && first && ts.isIdentifier(first) ? first : undefined;
 }
 
-// The components a function mounts by their written name, read once per function: a tag (<Inner />) or a value React
-// mounts; a helper called as row() is none
-function mountedComponents(scope: ts.Node, checker: ts.TypeChecker, cache: Map<ts.Node, Map<string, ts.Identifier[]>>): Map<string, ts.Identifier[]> {
+// The candidates a function holds by written name, read once per function with no checker query
+function mountCandidates(scope: ts.Node, cache: Map<ts.Node, Map<string, ts.Identifier[]>>): Map<string, ts.Identifier[]> {
   const cached = cache.get(scope);
   if (cached) return cached;
-  const mounts = new Map<string, ts.Identifier[]>();
+  const candidates = new Map<string, ts.Identifier[]>();
   function scan(n: ts.Node): void {
-    const mounted = (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) ? n.tagName : mountedValue(n, checker);
-    if (mounted) {
-      const named = mounts.get(mounted.text);
-      if (named) named.push(mounted);
-      else mounts.set(mounted.text, [mounted]);
+    const candidate = mountCandidate(n);
+    if (candidate) {
+      const named = candidates.get(candidate.text);
+      if (named) named.push(candidate);
+      else candidates.set(candidate.text, [candidate]);
     }
     ts.forEachChild(n, scan);
   }
   scan(scope);
-  cache.set(scope, mounts);
-  return mounts;
+  cache.set(scope, candidates);
+  return candidates;
 }
 
-// The scope mounts the name with the same symbol; the written name only prefilters, a shadowing Inner is no mount
+function isReactComponentType(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const sym = type.aliasSymbol ?? type.getSymbol();
+  return !!sym && REACT_COMPONENT_TYPES.has(sym.name) && isTypeFromPackage(type, checker, "react");
+}
+
+// React mounts the candidate: a tag always, a createElement argument when react's own createElement takes it, and a
+// prop value when the prop is typed as a component type
+function isReactMount(candidate: ts.Identifier, checker: ts.TypeChecker): boolean {
+  const parent = candidate.parent;
+  if (ts.isCallExpression(parent)) return isReactCall(parent, checker, "createElement");
+  if (!ts.isJsxExpression(parent)) return true;
+  const type = checker.getContextualType(candidate);
+  const parts = type?.isUnion() && !type.aliasSymbol ? type.types : type ? [type] : [];
+  return parts.some((t) => isReactComponentType(t, checker));
+}
+
+// The scope mounts the name with the same symbol; the written name prefilters, so the checker confirms only a
+// candidate named like the function, and a shadowing Inner is no mount
 function isMounted(name: ts.Identifier, scope: ts.Node, checker: ts.TypeChecker, cache: Map<ts.Node, Map<string, ts.Identifier[]>>): boolean {
-  const tags = mountedComponents(scope, checker, cache).get(name.text);
-  if (!tags) return false;
+  const candidates = mountCandidates(scope, cache).get(name.text);
+  if (!candidates) return false;
   const symbol = checker.getSymbolAtLocation(name);
-  return symbol !== undefined && tags.some((tag) => checker.getSymbolAtLocation(tag) === symbol);
+  return symbol !== undefined && candidates.some((c) => checker.getSymbolAtLocation(c) === symbol && isReactMount(c, checker));
 }
 
 // A guarded setState call: a safe constant argument, or one that reads a dependency

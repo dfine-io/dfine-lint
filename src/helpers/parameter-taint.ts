@@ -1,10 +1,20 @@
 import ts from "typescript";
-import { resolveCallee } from "./detection.js";
+import { resolveCallee, type ResolvedCallee } from "./detection.js";
 import { createNodeCache } from "./node-cache.js";
 
 const taintCache = createNodeCache<ts.TypeChecker, ts.Node, boolean>();
-// Node's path and url helpers rebuild the value they get, so path.join(base, p) still carries p
-const NODE_PASS_THROUGH_MODULES = new Set(["path", "url"]);
+// Node helpers that rebuild the value they get, every url one included, so path.join(base, p) still carries p;
+// path.basename strips the directories a traversal needs, so it ends the trace like any other call
+const NODE_PASS_THROUGH: ReadonlyMap<string, ReadonlySet<string> | "all"> = new Map<string, ReadonlySet<string> | "all">([
+  ["path", new Set(["join", "resolve", "normalize"])],
+  ["url", "all"],
+]);
+
+// A call into one of those Node helpers, by the module its declaration sits in and its declared name
+function isNodePassThrough(callee: ResolvedCallee): boolean {
+  const names = callee.moduleName === undefined ? undefined : NODE_PASS_THROUGH.get(callee.moduleName);
+  return names === "all" || (names?.has(callee.name) ?? false);
+}
 
 // A parameter, or a name destructured from one
 function isParameterSource(decl: ts.Declaration): boolean {
@@ -14,11 +24,12 @@ function isParameterSource(decl: ts.Declaration): boolean {
 /** True when an expression carries a function parameter's value: the parameter itself or a name destructured
  *  from it, a local variable it initializes, a property or element of either, a template or `+` that includes one,
  *  either branch of `?:`, `??` or `||`, or any of these behind parentheses, `as`, `<T>`, `satisfies`, `!` or
- *  `await`. A TS lib call or `new`, or a call into Node's `path` or `url` module, that converts the whole value
- *  passes it on through an argument, an element of an array literal argument, or a method's receiver, such as
- *  `String(x)`, `new URL(x)`, `x.trim()`, `[x].join()` or `path.join(dir, x)`; inside a template or `+` any call
- *  ends the trace, through a local too. Every other call ends it, a project function or a package, and a
- *  variable's later assignments are never read. Answered once per node. */
+ *  `await`. A TS lib call or `new`, Node's `path.join`, `path.resolve` or `path.normalize`, or a call into Node's
+ *  `url` module, that converts the whole value passes it on through an argument, an element of an array literal
+ *  argument, or a method's receiver, such as `String(x)`, `new URL(x)`, `x.trim()`, `[x].join()` or
+ *  `path.join(dir, x)`; inside a template or `+` any call ends the trace, through a local too. Every other call
+ *  ends it, `path.basename`, a project function or a package, and a variable's later assignments are never read.
+ *  Answered once per node. */
 export function tracesToParameter(node: ts.Node, checker: ts.TypeChecker): boolean {
   return taintCache(checker, node, () => tracesToSource(node, checker, isParameterSource)) ?? false;
 }
@@ -79,7 +90,7 @@ function carriesSource(
       ts.isArrayLiteralExpression(input) ? input.elements.some((element) => carries(element, "whole")) : carries(input, "whole");
     if (![...receiver, ...(node.arguments ?? [])].some(carriesInput)) return false;
     const callee = resolveCallee(node, checker);
-    return !!callee && (callee.lib || (callee.moduleName !== undefined && NODE_PASS_THROUGH_MODULES.has(callee.moduleName)));
+    return !!callee && (callee.lib || isNodePassThrough(callee));
   }
   return false;
 }
