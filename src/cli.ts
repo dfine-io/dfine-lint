@@ -8,6 +8,7 @@ import { loadConfig, loadExtractors, loadRules } from "./config/loader.js";
 import { formatTable } from "./formatters/table.js";
 import { formatJson } from "./formatters/json.js";
 import { formatCompact } from "./formatters/compact.js";
+import { OUTPUT_FORMATS } from "./core/constants.js";
 import type { CliOptions, LintResult } from "./types.js";
 
 // Any uncaught error (a malformed tsconfig surfaced by program creation, a rule that throws, etc.)
@@ -170,7 +171,7 @@ const { values } = (() => {
       },
     });
   } catch (err) {
-    process.stderr.write(`dlint: ${(err as Error).message.split("\n")[0]}\n\n`);
+    process.stderr.write(`dlint: ${(err instanceof Error ? err.message : String(err)).split("\n")[0]}\n\n`);
     printUsage();
     process.exit(2);
   }
@@ -186,6 +187,13 @@ if (pathExplicit) resolvedPath = resolve(values.path ?? process.cwd());
 else if (configFile) resolvedPath = dirname(configFile);
 else resolvedPath = resolve(process.cwd());
 
+const isOutputFormat = (value: string): value is CliOptions["format"] => OUTPUT_FORMATS.some((f) => f === value);
+const format = values.format ?? "json";
+if (!isOutputFormat(format)) {
+  console.error(`Error: Invalid format "${format}".\nUsage: --format <${OUTPUT_FORMATS.join("|")}>`);
+  process.exit(2);
+}
+
 const opts = {
   path: resolvedPath,
   configPath: configFile,
@@ -194,7 +202,7 @@ const opts = {
   changed: values.changed ?? false,
   commit: values.commit ?? false,
   branch: values.branch ?? false,
-  format: (values.format ?? "json") as CliOptions["format"],
+  format,
   noError: values["no-error"] ?? false,
   benchmark: values.benchmark ?? false,
   fileThreshold: Number(values["file-threshold"] ?? 300),
@@ -204,23 +212,13 @@ const opts = {
   listRules: values["list-rules"] ?? false,
 } satisfies CliOptions;
 
-// Validate format
-const validFormats = new Set(["table", "json", "compact", "html"]);
-if (!validFormats.has(opts.format)) {
-  console.error(
-    `Error: Invalid format "${opts.format}".\nUsage: --format <table|json|compact|html>`,
-  );
-  process.exit(2);
-}
-
 const { config, rules, skippedRules, disabledRules, severity } = await (async () => {
   try {
     const config = await loadConfig(opts.path, opts.configPath);
     const { rules, skipped, disabled, severity } = await loadRules(opts.path, config);
     return { config, rules, skippedRules: skipped, disabledRules: disabled, severity };
   } catch (err) {
-    process.stderr.write(`dlint: ${(err as Error).message}\n`);
-    process.exit(2);
+    die(err);
   }
 })();
 

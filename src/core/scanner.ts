@@ -22,8 +22,9 @@ function gitExec(args: readonly string[], cwd: string): string {
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (err) {
-    const firstLine = String((err as { stderr?: unknown }).stderr ?? "").split("\n").find((l) => l.trim().length > 0);
-    throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${firstLine?.trim() ?? (err as Error).message}`, { cause: err });
+    const stderr = typeof err === "object" && err !== null && "stderr" in err ? String(err.stderr ?? "") : "";
+    const firstLine = stderr.split("\n").find((l) => l.trim().length > 0);
+    throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${firstLine?.trim() ?? (err instanceof Error ? err.message : String(err))}`, { cause: err });
   }
 }
 

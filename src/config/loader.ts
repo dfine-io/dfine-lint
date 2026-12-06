@@ -26,8 +26,7 @@ export async function loadConfig(projectPath: string, configFile?: string): Prom
     process.stderr.write(`dlint: no dlint.config.ts in ${projectPath}, running the bundled defaults\n`);
     return {};
   }
-  const mod = await jiti.import(configPath);
-  return (mod as { default: DlintConfig }).default ?? (mod as DlintConfig);
+  return jiti.import<DlintConfig>(configPath, { default: true });
 }
 
 // Recursively collect all .ts files from a directory
@@ -69,10 +68,10 @@ export async function loadRules(
     for (const filePath of collectRuleFiles(dir)) {
       let rule: RuleDefinition | undefined;
       try {
-        const mod = await (dir === BUNDLED_RULES_DIR ? bundledJiti : jiti).import(filePath);
-        rule = (mod as { default: RuleDefinition }).default;
+        const mod = await (dir === BUNDLED_RULES_DIR ? bundledJiti : jiti).import<{ default?: RuleDefinition }>(filePath);
+        rule = mod.default;
       } catch (err) {
-        const first = (err as Error).message.split("\n")[0];
+        const first = (err instanceof Error ? err.message : String(err)).split("\n")[0];
         skipped.push({ file: basename(filePath), reason: first ?? "failed to load" });
         continue;
       }
@@ -119,8 +118,8 @@ export async function loadExtractors(
   const projectExtractors: ExtractorDefinition[] = [];
 
   for (const filePath of filePaths) {
-    const mod = await jiti.import(filePath);
-    const def = (mod as { default: ExtractorDefinition }).default;
+    const mod = await jiti.import<{ default?: ExtractorDefinition }>(filePath);
+    const def = mod.default;
     if (!def?.id || !def?.extract) {
       const relPath = filePath.replace(dir + "/", "");
       throw new Error(`Invalid extractor (missing id/extract): ${relPath}`);

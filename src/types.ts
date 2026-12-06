@@ -1,9 +1,8 @@
 import type ts from "typescript";
 import type { OptionReader } from "./helpers/option-reader.js";
+import type { OUTPUT_FORMATS } from "./core/constants.js";
 
 export type Severity = "error" | "warning";
-
-type OutputFormat = "table" | "json" | "compact" | "html";
 
 export type GapSeverity = "critical" | "high" | "medium" | "low";
 type DeclarationKind = "enum" | "interface" | "type-alias" | "constant" | "function";
@@ -126,7 +125,7 @@ export type CliOptions = {
   changed: boolean;
   commit: boolean;
   branch: boolean;
-  format: OutputFormat;
+  format: (typeof OUTPUT_FORMATS)[number];
   noError: boolean;
   benchmark: boolean;
   fileThreshold: number;
