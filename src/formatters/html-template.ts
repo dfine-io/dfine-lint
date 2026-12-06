@@ -87,7 +87,7 @@ function renderSubStats(s: ReportData["summary"]): string {
     { num: s.files, lbl: "Files" },
     { num: s.rules, lbl: "Rules" },
     { num: s.findings, lbl: "Findings" },
-    { num: s.directiveFunctions, lbl: "Functions" },
+    { num: s.actions, lbl: "Functions" },
     { num: s.fixable, lbl: "Fixable" },
     { num: s.categories, lbl: "Categories" },
   ];

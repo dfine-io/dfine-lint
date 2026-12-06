@@ -60,8 +60,8 @@ export type ReportData = {
     files: number;
     rules: number;
     findings: number;
-    // Exported functions in files with the configured directive, as the function-tags extractor reads them
-    directiveFunctions: number;
+    // Exported functions in files with the configured directive; the key stays, as the report's .json sibling is output
+    actions: number;
     fixable: number;
     categories: number;
   };
@@ -273,7 +273,7 @@ export function buildReportData(
       files: lint.fileCount,
       rules: lint.ruleCount,
       findings: lint.diagnostics.length,
-      directiveFunctions: tagItems.length,
+      actions: tagItems.length,
       fixable: lint.fixableCount,
       categories: categorySet.length,
     },
