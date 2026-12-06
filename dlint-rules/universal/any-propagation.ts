@@ -70,11 +70,7 @@ export default defineRule({
         if (!fn?.type) report("any-return", "Add return type annotation -- returning any propagates unsafety", returned);
       }
 
-      if (
-        ts.isPropertyAccessExpression(node) &&
-        isAnyType(node.expression) &&
-        !isCatchVariable(node.expression)
-      ) {
+      if (ts.isPropertyAccessExpression(node) && isAnyMemberAccess(node)) {
         report(
           "any-member-access",
           `Add type annotation -- unsafe any member access: ${node.expression.getText(ctx.sourceFile).slice(0, 30)}.${node.name.text}`,

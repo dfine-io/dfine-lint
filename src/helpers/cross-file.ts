@@ -3,7 +3,7 @@ import { createNodeCache } from "./node-cache.js";
 import { resolveCallee } from "./detection.js";
 import { isFunctionNode } from "./function-complexity.js";
 
-const callBodyCache = new WeakMap<ts.Symbol, ts.Block | null>();
+const callBodyCache = createNodeCache<ts.TypeChecker, ts.Symbol, ts.Block | null>();
 const resolutionCaches = new WeakMap<ts.Program, ts.ModuleResolutionCache>();
 const resolvedImportCache = createNodeCache<ts.Program, ts.StringLiteralLike, ts.ResolvedModuleFull | undefined>();
 const valueImportCache = createNodeCache<ts.Program, ts.SourceFile, readonly ts.StringLiteral[]>();
@@ -72,12 +72,8 @@ export function resolveCallBody(
 ): ts.Block | null {
   const resolved = resolveCallee(callExpr, checker)?.symbol;
   if (!resolved) return null;
-  const cached = callBodyCache.get(resolved);
-  if (cached !== undefined) return cached;
   // Overloads list their bodyless signatures first: the first declaration with a body wins
-  const body = (resolved.declarations ?? []).map((d) => extractBody(d)).find((b) => b !== null) ?? null;
-  callBodyCache.set(resolved, body);
-  return body;
+  return callBodyCache(checker, resolved, () => (resolved.declarations ?? []).map((d) => extractBody(d)).find((b) => b !== null) ?? null);
 }
 
 /** Check if a function body calls any of the given names. @deprecated It matches spellings: walk the body with resolveCallee instead; removed in 2.0. */

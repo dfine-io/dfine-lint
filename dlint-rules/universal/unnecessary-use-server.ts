@@ -45,10 +45,10 @@ export default defineRule({
     const modSym = ctx.checker.getSymbolAtLocation(ctx.sourceFile);
     if (!modSym) return;
     // A value export of any form: a declaration, a list entry, or `export default <expression>`
-    const hasFnExport = ctx.checker
+    const hasValueExport = ctx.checker
       .getExportsOfModule(modSym)
       .some((e) => resolveSymbol(ctx.checker, e).declarations?.some((d) => ts.isFunctionDeclaration(d) || ts.isVariableDeclaration(d) || ts.isExportAssignment(d)));
-    if (!hasFnExport) return;
+    if (!hasValueExport) return;
 
     let index = indexCache.get(ctx.program);
     if (!index) indexCache.set(ctx.program, (index = buildImportIndex(ctx.program)));

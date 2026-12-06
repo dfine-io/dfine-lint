@@ -23,6 +23,21 @@ function isCustomElement(node: ts.Node): boolean {
   return ts.isIdentifier(tag) ? !isIntrinsicTag(tag.text) : true;
 }
 
+// The functions whose body sets a prop on a custom element, found in one walk per file with no checker query: only
+// they can forward a prop, so only they pay for the return-type check
+function forwardingScopes(sf: ts.SourceFile): ReadonlySet<ts.Node> {
+  const scopes = new Set<ts.Node>();
+  function visit(n: ts.Node): void {
+    if ((ts.isJsxAttribute(n) || ts.isJsxSpreadAttribute(n)) && isCustomElement(n.parent.parent)) {
+      // An enclosing function already marked has its own ancestors marked too
+      for (let p: ts.Node = n.parent; !ts.isSourceFile(p) && !scopes.has(p); p = p.parent) if (ts.isFunctionLike(p)) scopes.add(p);
+    }
+    ts.forEachChild(n, visit);
+  }
+  visit(sf);
+  return scopes;
+}
+
 // The body produces data through a hook-named callee, project or package: useFoo() does, userLabel() does not, and
 // react's use() reads data like one; unlike rules-of-hooks, a project useFoo() counts without a package hook inside
 // forEachChild stops at the first true
@@ -96,10 +111,11 @@ export default defineRule({
     const maxShallowProps = ctx.ruleOption.number("maxShallowProps", MAX_SHALLOW_PROPS);
     if (ctx.sourceFile.languageVariant !== ts.LanguageVariant.JSX) return;
     const checker = ctx.checker;
+    const scopes = forwardingScopes(ctx.sourceFile);
 
     ctx.walk((node) => {
       if (!ts.isFunctionDeclaration(node) && !ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
-      if (!node.body || !ts.isBlock(node.body)) return;
+      if (!node.body || !ts.isBlock(node.body) || !scopes.has(node)) return;
       const firstParam = node.parameters[0];
       // A component renders: its return type is a React element, however the return statement is written
       if (!firstParam || !returnsReactElement(node, checker)) return;
@@ -174,13 +190,8 @@ export default defineRule({
       const generatesData = hasHookCalls(node.body, checker);
       if (generatesData && forwardedUnits.length <= maxShallowProps) return;
 
-      let componentName = "Component";
-      if (ts.isFunctionDeclaration(node) && node.name) {
-        componentName = node.name.text;
-      } else if (node.parent && ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) {
-        componentName = node.parent.name.text;
-      }
-
+      // The declared name, else the variable or property the function is assigned to
+      const componentName = ts.getNameOfDeclaration(node)?.getText(ctx.sourceFile) ?? "Component";
       const message = `Reduce prop drilling in ${componentName} -- ${forwardedUnits.length} prop units forwarded without consumption: ${forwardedUnits.join(", ")}`;
       ctx.reportAt(firstParam, message, {
         action: "eliminate-drilling",

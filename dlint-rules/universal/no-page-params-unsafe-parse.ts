@@ -45,7 +45,9 @@ export default defineRule({
     // The page is the default export in any form: export default function, export default Page, a default arrow
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
     const defaultExport = moduleSymbol && checker.tryGetMemberInModuleExports(ts.InternalSymbolName.Default, moduleSymbol);
-    const defaultDecls = new Set<ts.Node>(defaultExport ? resolveSymbol(checker, defaultExport).declarations : []);
+    // A file with no default export holds no page, so its export table is never walked
+    if (!defaultExport) return;
+    const defaultDecls = new Set<ts.Node>(resolveSymbol(checker, defaultExport).declarations);
     for (const fn of getAllExportedFunctions(sourceFile, checker)) {
       if (!fn.body || !defaultDecls.has(fn.node)) continue;
       const propsParam = pagePropsParameter(fn.func, checker);

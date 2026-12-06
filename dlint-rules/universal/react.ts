@@ -96,8 +96,11 @@ function mountCandidate(n: ts.Node): ts.Identifier | undefined {
   return name === "createElement" && first && ts.isIdentifier(first) ? first : undefined;
 }
 
+// A function's mount candidates by written name, kept per function for one file
+type MountCache = Map<ts.Node, Map<string, ts.Identifier[]>>;
+
 // The candidates a function holds by written name, read once per function with no checker query
-function mountCandidates(scope: ts.Node, cache: Map<ts.Node, Map<string, ts.Identifier[]>>): Map<string, ts.Identifier[]> {
+function mountCandidates(scope: ts.Node, cache: MountCache): Map<string, ts.Identifier[]> {
   const cached = cache.get(scope);
   if (cached) return cached;
   const candidates = new Map<string, ts.Identifier[]>();
@@ -127,7 +130,7 @@ function isReactMount(candidate: ts.Identifier, checker: ts.TypeChecker): boolea
 
 // The scope mounts the name with the same symbol; the written name prefilters, so the checker confirms only a
 // candidate named like the function, and a shadowing Inner is no mount
-function isMounted(name: ts.Identifier, scope: ts.Node, checker: ts.TypeChecker, cache: Map<ts.Node, Map<string, ts.Identifier[]>>): boolean {
+function isMounted(name: ts.Identifier, scope: ts.Node, checker: ts.TypeChecker, cache: MountCache): boolean {
   const candidates = mountCandidates(scope, cache).get(name.text);
   if (!candidates) return false;
   const symbol = checker.getSymbolAtLocation(name);
@@ -164,7 +167,7 @@ export default defineRule({
     // JSX parses only in JSX files; hooks and their effects live in .ts files as well
     const jsx = ctx.sourceFile.languageVariant === ts.LanguageVariant.JSX;
     const stateHooks = ctx.ruleOption.stringSet("stateHooks", STATE_HOOKS);
-    const mounted = new Map<ts.Node, Map<string, ts.Identifier[]>>();
+    const mounted: MountCache = new Map();
 
     ctx.walk((node) => {
       // no-nested-component: a function mounted (<Inner />, component={Inner}) inside the render that defines it
