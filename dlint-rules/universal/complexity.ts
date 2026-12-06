@@ -14,12 +14,6 @@ const MAX_PARAMS = 4;
 const MAX_CALLBACKS = 3;
 // ===========================================================================
 
-function countLines(node: ts.Node, sf: ts.SourceFile): number {
-  const startLine = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
-  const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line;
-  return endLine - startLine + 1;
-}
-
 function measureCallbackDepth(root: ts.Node): number {
   let maxDepth = 0;
   function walk(n: ts.Node, depth: number): void {
@@ -62,7 +56,7 @@ export default defineRule({
       if (!node.body) return;
       const name = getFunctionName(node);
 
-      const { depth, complexity } = functionComplexity(node);
+      const { depth, complexity, lines } = functionComplexity(node);
       if (depth > maxDepth) {
         ctx.reportAt(node, `Reduce nesting in ${name} -- depth ${depth} exceeds max ${maxDepth}`, {
           action: "reduce-nesting",
@@ -84,7 +78,6 @@ export default defineRule({
         });
       }
 
-      const lines = countLines(node, ctx.sourceFile);
       if (lines > maxLines) {
         ctx.reportAt(node, `Split ${name} -- ${lines} lines exceed max ${maxLines}`, {
           action: "split-function",

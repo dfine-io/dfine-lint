@@ -87,6 +87,12 @@ export class Box {
   }
 }
 
+// NEGATIVE: another return yields a value, so noImplicitReturns needs the empty one
+export function maybe(c: boolean): number | undefined {
+  if (c) return 1;
+  return;
+}
+
 // NEGATIVE: no else, single return
 export function clean(x: number) {
   if (x > 0) return 1;

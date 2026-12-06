@@ -4,6 +4,7 @@ import { readFileSync } from "fs";
 import { readFile as readFileP } from "fs/promises";
 import { writeFileSync as wfs } from "fs";
 import { readFileSync as readNodeFs } from "node:fs";
+import * as nodePath from "node:path";
 
 // POSITIVE: namespace import, path directly from a parameter
 export function load(name: string) {
@@ -46,6 +47,11 @@ export function ok(p: string) {
 // POSITIVE: an aliased import from node:fs resolves to fs as well
 export function readAlias(p: string) {
   return readNodeFs(p); // EXPECT: no-non-literal-fs-path
+}
+
+// POSITIVE: Node's path.join rebuilds the parameter into the path, the usual traversal
+export function readUnder(base: string, name: string) {
+  return readFileSync(nodePath.join(base, name)); // EXPECT: no-non-literal-fs-path
 }
 
 // NEGATIVE: a local object shaped like fs is not Node's fs

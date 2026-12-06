@@ -25,9 +25,9 @@ const MIN_STATEMENTS = 10;
 // ===========================================================================
 
 type ClonePair = {
-  a: TokenizedBlock;
-  b: TokenizedBlock;
-  similarity: number;
+  readonly a: TokenizedBlock;
+  readonly b: TokenizedBlock;
+  readonly similarity: number;
 };
 
 // A block beside its file's directory segments, split once per file since the route test runs per pair

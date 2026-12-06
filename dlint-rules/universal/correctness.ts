@@ -1,6 +1,5 @@
-// Detects common correctness issues: self-assignment and self-comparison, useless catch, sparse arrays,
-// unsafe finally blocks, await in finally, one-iteration loops, setter returns, closures over loop
-// variables, parameter reassignment and unreachable code. These are almost always bugs.
+// Almost always bugs: self-assignment and self-comparison, useless catch, sparse arrays, unsafe finally, await in
+// finally, one-iteration loops, setter returns, closures over loop variables, param reassignment, unreachable code.
 import ts from "typescript";
 import { defineRule, isInsideLoop, isSameReference, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 

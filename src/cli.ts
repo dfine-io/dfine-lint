@@ -8,9 +8,8 @@ import { formatJson } from "./formatters/json.js";
 import { formatCompact } from "./formatters/compact.js";
 import type { CliOptions, LintResult } from "./types.js";
 
-// Any uncaught error (a malformed tsconfig surfaced by program creation, a rule that throws, etc.)
-// becomes a one-line `dlint:` message with the config-error exit code — never a raw stack trace.
-// The explicit try/catch blocks below still handle known usage/config errors first with tailored text.
+// Any uncaught error (a bad config, a malformed tsconfig, a rule that throws, a rejected top-level await) becomes a
+// one-line `dlint:` message with the config-error exit code, never a raw stack trace
 function die(err: unknown): never {
   process.stderr.write(`dlint: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exit(2);
@@ -197,6 +196,13 @@ if (!isOutputFormat(format)) {
   process.exit(2);
 }
 
+// A typo such as `--file-threshold 3OO` would read as NaN and turn the threshold off unseen
+const fileThreshold = Number(values["file-threshold"]);
+if (!Number.isInteger(fileThreshold) || fileThreshold < 0) {
+  console.error(`Error: Invalid file threshold "${values["file-threshold"]}".\nUsage: --file-threshold <n>, a whole number, 0 turns it off`);
+  process.exit(2);
+}
+
 const opts = {
   path: resolvedPath,
   configPath: configFile,
@@ -208,22 +214,15 @@ const opts = {
   format,
   noError: values["no-error"],
   benchmark: values.benchmark,
-  fileThreshold: Number(values["file-threshold"]),
+  fileThreshold,
   fix: values.fix,
   dryRun: values["dry-run"],
   extract: values.extract,
   listRules: values["list-rules"],
 } satisfies CliOptions;
 
-const { config, rules, skippedRules, disabledRules, severity } = await (async () => {
-  try {
-    const config = await loadConfig(opts.path, opts.configPath);
-    const { rules, skipped, disabled, severity } = await loadRules(opts.path, config);
-    return { config, rules, skippedRules: skipped, disabledRules: disabled, severity };
-  } catch (err) {
-    die(err);
-  }
-})();
+const config = await loadConfig(opts.path, opts.configPath);
+const { rules, skipped: skippedRules, disabled: disabledRules, severity } = await loadRules(opts.path, config);
 
 // A broken rule never fails the run; report it on stderr so stdout stays a clean report/JSON.
 for (const s of skippedRules) {
@@ -273,11 +272,11 @@ function writeTimings(result: LintResult): void {
 
 if (opts.format === "html") {
   if (opts.fix) throw new Error("--fix cannot be combined with --format html: run --fix first, then render the report");
-  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor, projectDisplayName }, { buildProgram }] =
+  const [extractors, { extract }, { generateTemplate }, { buildReportData, reportReadsExtractor, projectDisplayName }, { buildProgram }] =
     await Promise.all([
       loadExtractors(opts.path, config),
       import("./core/extractor.js"),
-      import("./formatters/html.js"),
+      import("./formatters/html-template.js"),
       import("./formatters/html-data.js"),
       import("./core/program.js"),
     ]);
@@ -287,7 +286,8 @@ if (opts.format === "html") {
   const builtProgram = buildProgram(opts.path, config.tsconfig);
   const extractResult = extract(opts, reportExtractors, config, builtProgram);
   const lintResult = lint(opts, rules, config, severity, builtProgram);
-  const { html, data } = formatHtml(lintResult, extractResult, rules, opts.path, reportExtractors);
+  const data = buildReportData(lintResult, extractResult, rules, opts.path, reportExtractors);
+  const html = generateTemplate(data);
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");

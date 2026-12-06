@@ -6,7 +6,7 @@ import ts from "typescript";
 import {
   defineRule,
   hasDirective,
-  getExportedFunctions,
+  getAllExportedFunctions,
   resolveCallee,
   tracesToParameter,
 } from "@dfine-io-gmbh/dlint";
@@ -39,9 +39,9 @@ export default defineRule({
       }
       ts.forEachChild(node, scan);
     }
-    // Only exported Server Actions take client input; internal helpers are trusted. Exports sit at the top level,
-    // so no exported body nests in another and each node is scanned once
-    for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
+    // Only exported Server Actions take client input, a nameless default export too; internal helpers are trusted.
+    // Exports sit at the top level, so no exported body nests in another and each node is scanned once
+    for (const fn of getAllExportedFunctions(ctx.sourceFile, ctx.checker)) {
       if (fn.body) scan(fn.body);
     }
   },

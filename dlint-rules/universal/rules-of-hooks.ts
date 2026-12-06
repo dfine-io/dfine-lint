@@ -1,23 +1,12 @@
 // Enforces React Rules of Hooks: hooks must be called at the top level of
 // components/custom hooks — never inside conditions, loops, or after early returns.
 import ts from "typescript";
-import { defineRule, isInsideLoop, isTypeFromPackage, resolveCallee, unwrapPromiseType, resolveCallBody, type ResolvedCallee } from "@dfine-io-gmbh/dlint";
+import { defineRule, isInsideLoop, resolveCallee, resolveCallBody, returnsReactElement, type ResolvedCallee } from "@dfine-io-gmbh/dlint";
 
 // React's hook-name rule: "use" plus a capital letter or digit (userAgent is no hook); react's own use() is checked apart
 const HOOK_NAME = /^use[A-Z0-9]/;
 // React's naming: a PascalCase function is a component, unless it sits inside a component or hook (then a callback)
 const COMPONENT_NAME = /^[A-Z]/;
-// React's element types: a function returning one of them is a component (same list in no-async-client-component)
-const REACT_ELEMENT_TYPES = new Set(["Element", "ReactElement", "ReactNode", "ReactPortal"]);
-
-function isJsxReturnType(type: ts.Type, checker: ts.TypeChecker): boolean {
-  const unwrapped = unwrapPromiseType(type, checker);
-  const parts = unwrapped.isUnion() && !unwrapped.aliasSymbol ? unwrapped.types : [unwrapped];
-  return parts.some((t) => {
-    const sym = t.aliasSymbol ?? t.getSymbol();
-    return !!sym && REACT_ELEMENT_TYPES.has(sym.name) && isTypeFromPackage(t, checker, "react");
-  });
-}
 
 // A hook a package declares (React built-ins, zustand's useStore), react's use() included
 function isPackageHook(callee: ResolvedCallee): boolean {
@@ -70,11 +59,7 @@ function functionName(fn: ts.FunctionLikeDeclaration): string {
 
 // A component returns a React element; a named component or hook calls a package hook, any other function one more
 function isComponentOrHook(fn: ts.FunctionLikeDeclaration, checker: ts.TypeChecker, except?: ts.Node): boolean {
-  const sig = checker.getSignatureFromDeclaration(fn);
-  if (sig) {
-    const returnType = checker.getReturnTypeOfSignature(sig);
-    if (isJsxReturnType(returnType, checker)) return true;
-  }
+  if (returnsReactElement(fn, checker)) return true;
   if (!fn.body) return false;
   const calls = packageHookCallsIn(fn.body, checker);
   const name = functionName(fn);

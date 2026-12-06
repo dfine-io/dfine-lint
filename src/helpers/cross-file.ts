@@ -6,7 +6,7 @@ import { isFunctionNode } from "./function-complexity.js";
 const callBodyCache = new WeakMap<ts.Symbol, ts.Block | null>();
 const resolutionCaches = new WeakMap<ts.Program, ts.ModuleResolutionCache>();
 const resolvedImportCache = createNodeCache<ts.Program, ts.StringLiteralLike, ts.ResolvedModuleFull>();
-const valueImportCaches = new WeakMap<ts.Program, WeakMap<ts.SourceFile, readonly ts.StringLiteral[]>>();
+const valueImportCache = createNodeCache<ts.Program, ts.SourceFile, readonly ts.StringLiteral[]>();
 
 /** Resolve an import specifier the way its program does (resolution mode included), once per specifier node */
 export function resolveImportedModule(program: ts.Program, specifier: ts.StringLiteralLike): ts.ResolvedModuleFull | undefined {
@@ -40,31 +40,26 @@ export function isTypeOnlyImport(node: ts.ImportDeclaration | ts.ExportDeclarati
 
 /** Module specifiers a file loads at runtime under its program's options: value imports, value re-exports and import("x") calls */
 export function collectValueImports(program: ts.Program, sf: ts.SourceFile): readonly ts.StringLiteral[] {
-  let cache = valueImportCaches.get(program);
-  if (!cache) {
-    cache = new WeakMap();
-    valueImportCaches.set(program, cache);
-  }
-  const cached = cache.get(sf);
-  if (cached) return cached;
-  const options = program.getCompilerOptions();
-  const literals: ts.StringLiteral[] = [];
-  const visit = (node: ts.Node): void => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && !isTypeOnlyImport(node, options)) {
-      literals.push(node.moduleSpecifier);
-    }
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const [arg] = node.arguments;
-      if (arg && ts.isStringLiteral(arg)) literals.push(arg);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  cache.set(sf, literals);
-  return literals;
+  return valueImportCache(program, sf, () => {
+    const options = program.getCompilerOptions();
+    const literals: ts.StringLiteral[] = [];
+    const visit = (node: ts.Node): void => {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && !isTypeOnlyImport(node, options)) {
+        literals.push(node.moduleSpecifier);
+      }
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [arg] = node.arguments;
+        if (arg && ts.isStringLiteral(arg)) literals.push(arg);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    return literals;
+  }) ?? [];
 }
 
-// The block body of a function declaration, or of the function a variable holds
+// The block body a declaration names: a function, method, accessor or constructor's own, or that of the arrow or
+// function expression a variable holds
 function extractBody(decl: ts.Declaration): ts.Block | null {
   const fn = ts.isVariableDeclaration(decl) ? decl.initializer : decl;
   return fn && isFunctionNode(fn) && fn.body && ts.isBlock(fn.body) ? fn.body : null;

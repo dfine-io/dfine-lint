@@ -4,6 +4,13 @@
 import ts from "typescript";
 import { defineRule, isSameReference } from "@dfine-io-gmbh/dlint";
 
+// A return with a value in the body's own scope; a nested function form returns for itself
+function returnsValue(body: ts.Block): boolean {
+  const walk = (n: ts.Node): boolean =>
+    (ts.isReturnStatement(n) && !!n.expression) || (!ts.isFunctionLike(n) && (ts.forEachChild(n, walk) ?? false));
+  return ts.forEachChild(body, walk) ?? false;
+}
+
 export default defineRule({
   meta: {
     category: "quality",
@@ -34,8 +41,8 @@ export default defineRule({
               ts.isWhileStatement(node.parent) || ts.isDoStatement(node.parent))) {
           ctx.reportAt(last, "Remove continue at end of loop block", { action: "remove-redundant-continue", pattern: "Delete continue at loop body end", fix: ctx.deleteNode(last) });
         }
-        // An empty return ends every function form needlessly, setters and constructors too
-        if (last && ts.isReturnStatement(last) && !last.expression && ts.isFunctionLike(node.parent)) {
+        // An empty return ends every function form needlessly, unless another return yields a value: noImplicitReturns needs it
+        if (last && ts.isReturnStatement(last) && !last.expression && ts.isFunctionLike(node.parent) && !returnsValue(node)) {
           ctx.reportAt(last, "Delete empty return at function end", { action: "remove-redundant-return", pattern: "Remove empty return statement", fix: ctx.deleteNode(last) });
         }
       }

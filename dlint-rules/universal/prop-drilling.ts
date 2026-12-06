@@ -23,8 +23,9 @@ function isCustomElement(node: ts.Node): boolean {
   return ts.isIdentifier(tag) ? !isIntrinsicTag(tag.text) : true;
 }
 
-// React's hook-name rule on the resolved callee: useFoo() is a hook, userLabel() is not, and react's use() reads
-// data like one (as rules-of-hooks isPackageHook); forEachChild stops at the first true
+// The body produces data through a hook-named callee, project or package: useFoo() does, userLabel() does not, and
+// react's use() reads data like one; unlike rules-of-hooks, a project useFoo() counts without a package hook inside
+// forEachChild stops at the first true
 function hasHookCalls(body: ts.Block, checker: ts.TypeChecker): boolean {
   const visit = (node: ts.Node): boolean => {
     const callee = ts.isCallExpression(node) ? resolveCallee(node, checker) : undefined;

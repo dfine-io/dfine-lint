@@ -99,9 +99,10 @@ export default defineRule({
         ts.isCallExpression(node) &&
         ts.isPropertyAccessExpression(node.expression) &&
         node.expression.name.text === "execute" &&
+        node.arguments[0] &&
         isDbCall(node, ctx.checker, drizzleMethods, "drizzle-orm")
       ) {
-        const arg = node.arguments[0];
+        const [arg] = node.arguments;
         if (!arg) return;
         // Allow: db.execute("SELECT 1") — static string
         if (ts.isStringLiteral(arg)) return;

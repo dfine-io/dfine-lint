@@ -140,7 +140,7 @@ function buildSemanticMap(program: ts.Program, checker: ts.TypeChecker, limits: 
       // The same measure as syntactic-clone, read from cached bigram counts, so it runs before the signature check
       const sim = tokenBagSimilarity(blockA.tokens, blockB.tokens);
       if (sim < minSemanticSimilarity) continue;
-      // syntactic-clone reports a pair at its threshold, both blocks at 10+ statements, in one route, on a shared receiver
+      // syntactic-clone reports a pair at its similarity and statement floors, in one route, on a shared receiver
       if (
         sim >= minSyntacticThreshold &&
         Math.min(blockA.stmtCount, blockB.stmtCount) >= minSyntacticStatements &&

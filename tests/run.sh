@@ -40,13 +40,21 @@ verdict() {
   fi
 }
 
+# Findings of a dlint JSON report on stdin as <file name>:<line>, sorted bytewise, so a run over several files
+# keeps each finding on its own file
+finding_file_lines() {
+  python3 -c "import json,os,sys; d=json.load(sys.stdin); print(' '.join(sorted('%s:%d' % (os.path.basename(x['file']), x['line']) for x in d.get('diagnostics',[]))))" 2>/dev/null | xargs
+}
+
 # island_check <name> <config> <files under tests/> <rule>: lint from ROOT through --config and compare
 # the findings to the files' EXPECT markers; several files, space-separated, share one run in that order.
 island_check() {
-  local actual expected=""
-  for f in $3; do expected="$expected $(expected_lines "$DIR/$f")"; done
-  actual="$( (cd "$ROOT" && node "$CLI" --config "$2" --rules "$4" --files $3 --format json --no-error 2>/dev/null) | finding_lines)"
-  verdict "$1" "$(printf '%s\n' $expected | sort -n | xargs)" "$actual"
+  local actual expected="" line
+  for f in $3; do
+    for line in $(expected_lines "$DIR/$f"); do expected="$expected $(basename "$f"):$line"; done
+  done
+  actual="$( (cd "$ROOT" && node "$CLI" --config "$2" --rules "$4" --files $3 --format json --no-error 2>/dev/null) | finding_file_lines)"
+  verdict "$1" "$(printf '%s\n' $expected | LC_ALL=C sort | xargs)" "$actual"
 }
 
 # fixtures/variants/ holds a rule's second fixture in the other extension: beside x.fixture.tsx, an
@@ -316,17 +324,17 @@ if targets != [("formatAmount", "format.ts"), ("probe", "actions.ts"), ("roundAm
 print("ok")
 ' 2>/dev/null)"
   verdict sdk-contract:extract ok "$ex_verdict"
-  # Regex tags: one at the limits (8 alternatives, 2 quantifiers) runs; one past them (3 quantifiers)
-  # or one that does not compile stops --extract with exit 2 and the tags error
+  # Regex tags: one at the limits (8 alternatives, 2 quantifiers) runs; one past them (3 quantifiers, also
+  # after literal braces) or one that does not compile stops --extract with exit 2 and the tags error
   tag_tmp="$(mktemp -d)"; tag_v=""
-  for tag in '^(a|b|c|d|e|f|g|h|i)\\w*\\w*$' '^\\w*\\w*\\w*$' '^['; do
+  for tag in '^(a|b|c|d|e|f|g|h|i)\\w*\\w*$' '^\\w*\\w*\\w*$' '^a}*}*}*$' '^['; do
     printf 'export default { include: ["**/*.ts"], tsconfig: "%s", directive: "use server", tags: ["%s"] };\n' \
       "$DIR/sdk-contract-island/tsconfig.json" "$tag" > "$tag_tmp/dlint.config.ts"
     (cd "$ROOT" && node "$CLI" --config "$tag_tmp/dlint.config.ts" --path "$DIR" --extract --files sdk-contract-island/src/actions.ts) >/dev/null 2>"$tag_tmp/err"
     tag_v="$tag_v rc=$?$(grep -qF 'tags: "' "$tag_tmp/err" && echo :tags)"
   done
   rm -rf "$tag_tmp"
-  verdict sdk-contract:regex-tags " rc=0 rc=2:tags rc=2:tags" "$tag_v"
+  verdict sdk-contract:regex-tags " rc=0 rc=2:tags rc=2:tags rc=2:tags" "$tag_v"
 fi
 # list-rules: `dlint --list-rules` emits the loaded rule set as JSON (id + description) before any
 # file scan or Program build. Five real runs, one verdict: (1) tests/dlint.config.ts enables the

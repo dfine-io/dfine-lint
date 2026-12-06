@@ -11,15 +11,18 @@ export const a2 = anyVal.foo; // EXPECT: any-propagation // EXPECT: any-propagat
 // POSITIVE: call on any-typed identifier (any assignment and any-typed call)
 export const a3 = anyFn(); // EXPECT: any-propagation // EXPECT: any-propagation
 
-// NEGATIVE: a named function that returns any is typescript:implicit-any-return's finding
+// POSITIVE: a named function that returns any, whether or not the typescript rule runs
 export function a4() {
-  return anyVal;
+  return anyVal; // EXPECT: any-propagation
 }
+
+// POSITIVE: a returned member access on any is reported once, as the member access
+export const a4b = (r: { v: typeof anyVal }) => r.v.foo; // EXPECT: any-propagation
 
 // POSITIVE: a method call on any (any assignment and any member access; the call itself is not reported)
 export const a5 = anyVal.m(); // EXPECT: any-propagation // EXPECT: any-propagation
 
-// POSITIVE: a named async function infers Promise<any>, which typescript:implicit-any-return does not report
+// POSITIVE: a named async function infers Promise<any>
 export async function a6() {
   return anyVal; // EXPECT: any-propagation
 }

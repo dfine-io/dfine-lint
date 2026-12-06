@@ -42,6 +42,19 @@ export function createOptionReader(ruleId: string, options: Readonly<Record<stri
     else if (value instanceof Set) items = [...value];
     return items.every(isElement) ? items : fail(path, expected, value);
   };
+  // A collection reader checks and builds a set key once: the engine reuses the reader for every file of the run
+  const once = <T>(read: (key: string, value: unknown) => T) => {
+    const known = new Map<string, T>();
+    return (key: string, fallback: T): T => {
+      const value = options[key];
+      if (isUnset(value)) return fallback;
+      const cached = known.get(key);
+      if (cached !== undefined) return cached;
+      const built = read(key, value);
+      known.set(key, built);
+      return built;
+    };
+  };
   return {
     number: (key, fallback) => {
       const value = options[key];
@@ -53,31 +66,18 @@ export function createOptionReader(ruleId: string, options: Readonly<Record<stri
       if (isUnset(value)) return fallback;
       return isString(value) ? value : fail(key, "a string", value);
     },
-    strings: (key, fallback) => {
-      const value = options[key];
-      return isUnset(value) ? fallback : listOf(key, value, isString, "a list of strings");
-    },
-    stringSet: (key, fallback) => {
-      const value = options[key];
-      return isUnset(value) ? fallback : new Set(listOf(key, value, isString, "a list of strings"));
-    },
-    numberSet: (key, fallback) => {
-      const value = options[key];
-      return isUnset(value) ? fallback : new Set(listOf(key, value, isNumber, "a list of numbers"));
-    },
-    stringPairs: (key, fallback) => {
-      const value = options[key];
-      if (isUnset(value)) return fallback;
+    strings: once<readonly string[]>((key, value) => listOf(key, value, isString, "a list of strings")),
+    stringSet: once<ReadonlySet<string>>((key, value) => new Set(listOf(key, value, isString, "a list of strings"))),
+    numberSet: once<ReadonlySet<number>>((key, value) => new Set(listOf(key, value, isNumber, "a list of numbers"))),
+    stringPairs: once<readonly (readonly [string, string])[]>((key, value) => {
       const items: unknown[] | undefined = Array.isArray(value) ? value : undefined;
       return items?.every(isStringPair) ? items : fail(key, "a list of [from, to] string pairs", value);
-    },
-    stringLists: (key, fallback) => {
-      const value = options[key];
-      if (isUnset(value)) return fallback;
+    }),
+    stringLists: once<Readonly<Record<string, readonly string[]>>>((key, value) => {
       if (!isPlainObject(value)) return fail(key, "a map of names to string lists", value);
       const lists: Record<string, readonly string[]> = {};
       for (const [name, list] of Object.entries(value)) lists[name] = listOf(`${key}.${name}`, list, isString, "a string or a list of strings");
       return lists;
-    },
+    }),
   };
 }

@@ -106,3 +106,29 @@ declare const lookalike: { parse(x: unknown): Nested; safeParse(x: unknown): { s
 export async function createLookalike(input: Nested) { // EXPECT: input-validation
   return lookalike.safeParse(input).success;
 }
+
+// POSITIVE: unknown and an unconstrained generic take any object the caller sends
+export async function rawUnknown(input: unknown) { // EXPECT: input-validation
+  return input;
+}
+export async function rawGeneric<T>(input: T) { // EXPECT: input-validation
+  return input;
+}
+
+// POSITIVE: a check of a constant validates nothing the caller sent
+const DEFAULTS = { meta: { tag: "x" } };
+export async function parsesConstant(input: Nested) { // EXPECT: input-validation
+  if (!Schema.safeParse(DEFAULTS).success) return null;
+  return input;
+}
+
+// NEGATIVE: a check of an object built from the param reads the param
+export async function parsesBuilt(input: Nested) {
+  const result = Schema.safeParse({ meta: { tag: input.meta.tag } });
+  return result.success ? result.data : null;
+}
+
+// POSITIVE: a nameless default export is a Server Action as well
+export default async function (input: Nested) { // EXPECT: input-validation
+  return input;
+}

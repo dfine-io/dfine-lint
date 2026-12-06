@@ -325,7 +325,7 @@ function severityPrompt({ sev, items, files }: SeverityGroup, body: readonly str
     "",
     ...body,
     "",
-    `Verify: npx dlint --files ${files.join(" ")}`,
+    `Verify: npx dlint --files ${files.map(shellArg).join(" ")}`,
   ].join("\n");
 }
 
@@ -409,16 +409,21 @@ function renderPerSeverityPrompts(groups: readonly SeverityGroup[]): string {
 
 // === Helpers ===
 
-// A project rule loads without type checks, so its category may be one this map lacks
-const CATEGORY_COLORS: Readonly<Record<string, string>> = {
+// A project rule loads without type checks, so its category may be one this map lacks, "constructor" included
+const CATEGORY_COLORS: ReadonlyMap<string, string> = new Map(Object.entries({
   quality: "blue",
   security: "red",
   architecture: "amber",
   performance: "cyan",
-} satisfies Record<RuleCategory, string>;
+} satisfies Record<RuleCategory, string>));
 
 function catColor(category: string): string {
-  return CATEGORY_COLORS[category] ?? "dim";
+  return CATEGORY_COLORS.get(category) ?? "dim";
+}
+
+// A linted path as one POSIX shell word, so a copied command never splits or runs a space, $ or quote in it
+function shellArg(path: string): string {
+  return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
 }
 
 function extractRoute(filePath: string): string {
@@ -487,7 +492,7 @@ function buildRichPrompt(group: FindingGroup, analysis: RuleAnalysis): string {
   const topFilesStr = analysis.topFiles
     .map((f) => `  - ${basename(f.path)} (${f.count})`)
     .join("\n");
-  const cmdFiles = analysis.topFiles.map((f) => f.path).join(" ");
+  const cmdFiles = analysis.topFiles.map((f) => shellArg(f.path)).join(" ");
   return [
     `[${group.ruleId}] ${group.count} findings across ${analysis.fileCount} files`,
     `Category: ${group.category} — ${group.description}`,

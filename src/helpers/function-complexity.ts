@@ -31,30 +31,51 @@ function isControlFlow(node: ts.Node): boolean {
 }
 
 // A node that adds a path through a function: if, ternary, switch, a loop or catch
-export function isBranch(node: ts.Node): boolean {
+function isBranch(node: ts.Node): boolean {
   return isChoiceOrLoop(node) || ts.isConditionalExpression(node) || ts.isCatchClause(node);
 }
 
-// Nesting depth and cyclomatic complexity of one function body
-type FunctionComplexity = { readonly depth: number; readonly complexity: number };
+/** The measures of one function's own body, as functionComplexity takes them */
+export type FunctionComplexity = {
+  readonly depth: number;
+  readonly complexity: number;
+  readonly branches: number;
+  readonly cognitive: number;
+  readonly nestedFunctions: number;
+  readonly lines: number;
+};
 
-/** Nesting depth and cyclomatic complexity of a function's own body: a nested function counts on its own, `&&` and `||` add a path */
+/** Measures a function's own body, where a nested function counts on its own: nesting depth (an else-if stays on its
+ *  chain's level), cyclomatic complexity (`&&` and `||` add a path), branches, a cognitive score that weighs each
+ *  branch by its depth plus one, the nested functions it defines, and its lines */
 export function functionComplexity(root: ts.Node): FunctionComplexity {
-  let maxDepth = 0;
-  let complexity = 1;
-  function walk(n: ts.Node, depth: number): void {
+  let depth = 0;
+  let branches = 0;
+  let logical = 0;
+  let cognitive = 0;
+  let nestedFunctions = 0;
+  function walk(n: ts.Node, level: number): void {
     // Every nested function form counts on its own, getters and constructors too; the walk starts below root
-    if (ts.isFunctionLike(n)) return;
-    if (isBranch(n)) complexity++;
+    if (ts.isFunctionLike(n)) {
+      if (isFunctionNode(n)) nestedFunctions++;
+      return;
+    }
+    if (isBranch(n)) {
+      branches++;
+      cognitive += level + 1;
+    }
     if (
       ts.isBinaryExpression(n) &&
       (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || n.operatorToken.kind === ts.SyntaxKind.BarBarToken)
     )
-      complexity++;
-    const nextDepth = isControlFlow(n) ? depth + 1 : depth;
-    if (nextDepth > maxDepth) maxDepth = nextDepth;
-    ts.forEachChild(n, (child) => walk(child, nextDepth));
+      logical++;
+    const isElseIf = ts.isIfStatement(n) && ts.isIfStatement(n.parent) && n.parent.elseStatement === n;
+    const next = isControlFlow(n) && !isElseIf ? level + 1 : level;
+    if (next > depth) depth = next;
+    ts.forEachChild(n, (child) => walk(child, next));
   }
   ts.forEachChild(root, (child) => walk(child, 0));
-  return { depth: maxDepth, complexity };
+  const sf = root.getSourceFile();
+  const lines = sf.getLineAndCharacterOfPosition(root.getEnd()).line - sf.getLineAndCharacterOfPosition(root.getStart(sf)).line + 1;
+  return { depth, complexity: 1 + branches + logical, branches, cognitive, nestedFunctions, lines };
 }

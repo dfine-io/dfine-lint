@@ -71,20 +71,22 @@ export type ExportedFunction = {
   parameters: ts.NodeArray<ts.ParameterDeclaration>;
 };
 
-export function getExportedFunctions(
-  sf: ts.SourceFile,
-  checker: ts.TypeChecker
-): ExportedFunction[] {
+/** An exported function as getAllExportedFunctions returns it: `name` is undefined only for a nameless default export */
+export type ExportedFunctionLike = Omit<ExportedFunction, "name"> & { name: ts.Identifier | undefined };
+
+/** Every function a file exports: each one getExportedFunctions returns, plus a nameless default export
+ *  (`export default async function (x) {}`, `export default async (x) => {}`) whose `name` is undefined */
+export function getAllExportedFunctions(sf: ts.SourceFile, checker: ts.TypeChecker): ExportedFunctionLike[] {
   const moduleSymbol = checker.getSymbolAtLocation(sf);
   if (!moduleSymbol) return [];
   const seen = new Set<ts.Node>();
-  const fns: ExportedFunction[] = [];
+  const fns: ExportedFunctionLike[] = [];
   // Every export form of this file (declarations, export lists, aliases) lands in the module's export table
   for (const exp of checker.getExportsOfModule(moduleSymbol)) {
     for (const decl of resolveSymbol(checker, exp).declarations ?? []) {
       if (decl.getSourceFile() !== sf || seen.has(decl)) continue;
       seen.add(decl);
-      if (ts.isFunctionDeclaration(decl) && decl.name) {
+      if (ts.isFunctionDeclaration(decl)) {
         fns.push({ name: decl.name, node: decl, func: decl, body: decl.body, parameters: decl.parameters });
       } else if (
         ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name) && decl.initializer &&
@@ -92,8 +94,17 @@ export function getExportedFunctions(
       ) {
         const func = decl.initializer;
         fns.push({ name: decl.name, node: decl, func, body: func.body, parameters: func.parameters });
+      } else if (ts.isExportAssignment(decl) && (ts.isArrowFunction(decl.expression) || ts.isFunctionExpression(decl.expression))) {
+        const func = decl.expression;
+        fns.push({ name: undefined, node: decl, func, body: func.body, parameters: func.parameters });
       }
     }
   }
   return fns;
+}
+
+/** Every named function a file exports: a declaration, or a `const x = () => ...` or function expression, through
+ *  export lists and aliases; a nameless default export needs getAllExportedFunctions */
+export function getExportedFunctions(sf: ts.SourceFile, checker: ts.TypeChecker): ExportedFunction[] {
+  return getAllExportedFunctions(sf, checker).filter((fn): fn is ExportedFunction => fn.name !== undefined);
 }

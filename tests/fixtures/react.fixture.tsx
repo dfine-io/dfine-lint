@@ -10,6 +10,15 @@ export function DeepSync({ props }: { props: { user: { id: string } } }) {
   return id;
 }
 
+// POSITIVE: a setter fed from a sibling of the dependency path syncs nothing the effect depends on
+export function SiblingSet({ props }: { props: { user: { id: string }; other: string } }) {
+  const [v, setV] = useState("");
+  useEffect(() => {
+    setV(props.other); // EXPECT: react
+  }, [props.user.id]);
+  return v;
+}
+
 // NEGATIVE: a dependency behind a non-null assertion still names its root
 export function AssertedSync({ config }: { config?: { v: string } }) {
   const [v, setV] = useState("");
@@ -81,6 +90,22 @@ export function Shadow() {
     return <Row />;
   });
   return <ul>{list}{Row()}</ul>;
+}
+
+// POSITIVE: a component handed over as a component-typed prop or to createElement is mounted as well
+declare function Route(props: { component: React.ComponentType }): React.ReactNode;
+export function Routes() {
+  const Page = () => <main />; // EXPECT: react
+  const Panel = () => <aside />; // EXPECT: react
+  return <><Route component={Page} />{React.createElement(Panel)}</>;
+}
+
+// NEGATIVE: a factory defines the component once; the component it returns mounts that same one each render
+export function makeList() {
+  const Item = () => <li />;
+  return function List() {
+    return <ul><Item /></ul>;
+  };
 }
 
 // NEGATIVE: a render prop is called, not mounted, so it holds no component identity

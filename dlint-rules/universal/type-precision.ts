@@ -3,7 +3,7 @@
 // redundant typeof, redundant null check, const to satisfies, in to discriminant, mutable to readonly,
 // inline union to named type alias. Precision at the source eliminates downstream guards.
 import ts from "typescript";
-import { defineRule, isFunctionNode, isLibDeclaration, isNullishValue, isWriteTarget, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isFunctionNode, isLibDeclaration, isNullishValue, isSameReference, isWriteTarget } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -191,10 +191,10 @@ export default defineRule({
           op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
         if (isEquality && ts.isIdentifier(node.left) && isNullishValue(node.right, ctx.checker)) {
           const leftType = ctx.checker.getTypeAtLocation(node.left);
-          // A generic operand (T, or Awaited<T> & {} after a null check) answers through its base constraint,
-          // and one without a constraint may hold anything
-          const isGeneric = (leftType.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.UnionOrIntersection)) !== 0;
-          const operandType = isGeneric ? (ctx.checker.getBaseConstraintOfType(leftType) ?? ctx.checker.getUnknownType()) : leftType;
+          // A generic operand (T, or Awaited<T> & {} after a null check) answers through its base constraint, and one
+          // without a constraint may hold anything; a union or intersection resolves the generic members it holds
+          const answersByConstraint = (leftType.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.UnionOrIntersection)) !== 0;
+          const operandType = answersByConstraint ? (ctx.checker.getBaseConstraintOfType(leftType) ?? ctx.checker.getUnknownType()) : leftType;
           // Redundant only when null AND undefined are both unassignable; any and unknown accept both
           const nullAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getNullType(), operandType);
           const undefinedAssignable = ctx.checker.isTypeAssignableTo(ctx.checker.getUndefinedType(), operandType);
@@ -279,10 +279,8 @@ export default defineRule({
           const isReadonly = !!arraySymbol && isLibDeclaration(arraySymbol) && arraySymbol.getName() === "ReadonlyArray";
           const paramBody = isFunctionNode(node.parent) ? node.parent.body : undefined;
           if (!isReadonly && paramBody && ts.isBlock(paramBody)) {
-            const paramSymbol = ctx.checker.getSymbolAtLocation(node.name);
-            if (!paramSymbol) return;
-            const isParamRead = (expr: ts.Expression): boolean =>
-              ts.isIdentifier(expr) && valueSymbolOf(expr, ctx.checker) === paramSymbol;
+            const paramName = node.name;
+            const isParamRead = (expr: ts.Expression): boolean => isSameReference(expr, paramName, ctx.checker);
             // forEachChild stops at the first true
             const isMutated = (n: ts.Node): boolean => {
               // arr.push(), arr.sort(), etc. — mutating method call

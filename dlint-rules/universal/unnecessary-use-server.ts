@@ -5,7 +5,7 @@ import ts from "typescript";
 import { basename } from "node:path";
 import { collectValueImports, defineRule, hasDirective, isProjectSourceFile, resolveImportedModule, resolveSymbol } from "@dfine-io-gmbh/dlint";
 
-type ImportIndex = { importers: Map<string, string[]>; clientReach: Set<string> };
+type ImportIndex = { readonly importers: ReadonlyMap<string, readonly string[]>; readonly clientReach: ReadonlySet<string> };
 const indexCache = new WeakMap<ts.Program, ImportIndex>();
 
 // Build "who imports file X" and every file a "use client" file reaches, once per Program.

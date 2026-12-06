@@ -1,6 +1,5 @@
-// Detects code that compiles but fails at runtime: constructor returns, async promise executors,
-// optional chains in arithmetic, lost updates across await, parseInt without radix,
-// unchanging loop conditions, non-Error rejections and array callbacks without a return.
+// Code that compiles but fails at runtime: constructor returns, async or returning promise executors, optional chains
+// in arithmetic, lost updates across await, parseInt without radix, unchanging loop conditions, non-Error rejections.
 import ts from "typescript";
 import { defineRule, isNullableType, isWriteTarget, resolveCallee, unwrapPromiseType, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
@@ -27,7 +26,7 @@ function isPromiseRejectParam(sym: ts.Symbol | undefined, checker: ts.TypeChecke
 export default defineRule({
   meta: {
     category: "quality",
-    description: "Safety patterns: constructor-return, promise-executor, atomic-updates, radix",
+    description: "Runtime: constructor-return, promise-executor, ?. math, lost update, radix, loop-condition, rejection, callback-return",
     subChecks: 9,
   },
   check(ctx) {

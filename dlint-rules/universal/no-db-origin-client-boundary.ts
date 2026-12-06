@@ -8,7 +8,7 @@
 // (reference -> alias decl -> member / intersection / type-arg) and report once a node is a
 // $inferSelect derivation.
 import ts from "typescript";
-import { defineRule, hasDirective, getExportedFunctions, isFromPackage, isTypeFromPackage, resolveSymbol } from "@dfine-io-gmbh/dlint";
+import { defineRule, hasDirective, getAllExportedFunctions, isFromPackage, isTypeFromPackage, resolveSymbol } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
 // CONFIG - tune for your project; the rule logic below stays generic
@@ -88,7 +88,8 @@ export default defineRule({
     if (!isClient && !isServer) return;
     const { checker } = ctx;
 
-    for (const fn of getExportedFunctions(ctx.sourceFile, checker)) {
+    // A nameless default export crosses the boundary as well
+    for (const fn of getAllExportedFunctions(ctx.sourceFile, checker)) {
       if (isClient) {
         const firstParam = fn.parameters[0];
         const paramType = firstParam?.type;
@@ -102,7 +103,7 @@ export default defineRule({
       }
       const retType = fn.func.type;
       if (retType && nodeReachesRow(retType, checker, new Set(), rowQueryNames, rowModelNames)) {
-        ctx.reportAt(fn.name, "Server Action returns a DB-origin type — project to a client-safe view", {
+        ctx.reportAt(fn.name ?? fn.node, "Server Action returns a DB-origin type — project to a client-safe view", {
           action: "project-client-view",
           pattern: "Return a hand-declared client-safe view, not a Drizzle row type.",
         });

@@ -89,6 +89,7 @@ export default defineRule({
 | --- | --- |
 | `hasDirective(sourceFile, "use server" \| "use client" \| ...)` | the file-level directive is present |
 | `getExportedFunctions(sourceFile, checker)` | `ExportedFunction[]` - every exported function declaration and `const x = () => ...` or function-expression initializer, `export { a as b }` included, no anonymous default; `name` is the local identifier, `func` the function node |
+| `getAllExportedFunctions(sourceFile, checker)` | `ExportedFunctionLike[]` - the same plus a nameless default export (`export default async function (x) {}`, `export default async (x) => {}`) whose `name` is undefined; use it where every exported endpoint counts, such as a Server Action check |
 | `buildReferenceIndex(program, checker)` | cross-file export usage - use `ctx.referenceIndex` instead |
 
 ### Symbol and type
@@ -128,7 +129,8 @@ export default defineRule({
 | `isInBooleanContext(node)` | in a boolean position |
 | `isWriteTarget(expression)` | assigned (destructuring and `for...in`/`of` heads too), incremented, decremented or deleted |
 | `valueSymbolOf(identifier, checker)` | the variable an identifier names; in a shorthand `{ a }` the variable, not the property; in `{ a = b }` the default `b` names itself |
-| `tracesToParameter(expression, checker)` | carries a function parameter's value through exactly these forms: destructuring, a local variable's initializer (never a later assignment), property and element reads, templates, `+`, either branch of `?:`, `??` and `||`, parentheses, `as`, `<T>`, `satisfies`, `!`, `await`, and a TS lib call or `new` that converts the whole value through an argument or a method's receiver (`String(x)`, `new URL(x)`, `x.trim()`); any call inside a template or `+` ends the trace, through a local too, and so does a project function; answered once per node |
+| `tracesToParameter(expression, checker)` | carries a function parameter's value through exactly these forms: destructuring, a local variable's initializer (never a later assignment), property and element reads, templates, `+`, either branch of `?:`, `??` and `||`, parentheses, `as`, `<T>`, `satisfies`, `!`, `await`, and a TS lib call or `new`, or a call into Node's `path` or `url` module, that converts the whole value through an argument, an array literal argument's element or a method's receiver (`String(x)`, `new URL(x)`, `x.trim()`, `[x].join()`, `path.join(dir, x)`); any call inside a template or `+` ends the trace, through a local too, and so does every other call, a project function or a package; answered once per node |
+| `tracesToSource(expression, checker, isSource)` | the same trace from any declaration `isSource` accepts instead of a parameter, such as the names a props pattern binds; not cached |
 
 ### Detection
 
@@ -167,7 +169,7 @@ export default defineRule({
 - Expect `skippedRules` to name each rule file that failed to load, with the reason.
 - Import the config, rule, result and extractor types from the package - `src/index.ts` lists them.
 - Expect `DlintConfig`, `RuleMeta`, `DefineRuleOptions`, `LintResult`, `ExtractorContext` there.
-- Expect `ResolvedCallee`, `ExportedFunction` and `TokenizedBlock` there too.
+- Expect `ResolvedCallee`, `ExportedFunction`, `ExportedFunctionLike` and `TokenizedBlock` there too.
 - Expect `RuleContext`, `EnhancedRuleContext`, `Advisory`, `Diagnostic` to stay unexported.
 - Expect `RuleGroup` and `SkippedRule` to stay unexported as well.
 

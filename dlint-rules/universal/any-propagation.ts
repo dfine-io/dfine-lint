@@ -1,7 +1,7 @@
 // Flags any spreading via assignments, untyped returns (arrow bodies too), member access and calls; catch
-// variables, import() and lib receivers are exempt, and a named function is typescript:implicit-any-return's.
+// variables, import() and lib receivers are exempt, and a returned member access on any is reported once.
 import ts from "typescript";
-import { defineRule, implicitAnyReturnName, isNodeModulesDeclaration, valueSymbolOf } from "@dfine-io-gmbh/dlint";
+import { defineRule, isNodeModulesDeclaration, valueSymbolOf } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
@@ -59,12 +59,13 @@ export default defineRule({
       }
 
       const returned = returnedExpression(node);
-      if (returned && isAnyType(returned) && !isCatchVariable(returned)) {
-        // Skip: an explicit return type contains the any, and typescript:implicit-any-return reports a named function
+      // A member access on any is reported as any-member-access below, so its return is not reported again
+      const isAnyMemberAccess = (e: ts.Expression): boolean =>
+        ts.isPropertyAccessExpression(e) && isAnyType(e.expression) && !isCatchVariable(e.expression);
+      if (returned && isAnyType(returned) && !isCatchVariable(returned) && !isAnyMemberAccess(returned)) {
+        // Skip: an explicit return type contains the any
         const fn = ts.isArrowFunction(node) ? node : ts.findAncestor(node.parent, ts.isFunctionLike);
-        if (!fn?.type && !(fn && implicitAnyReturnName(fn, ctx.checker))) {
-          report("any-return", "Add return type annotation -- returning any propagates unsafety", returned);
-        }
+        if (!fn?.type) report("any-return", "Add return type annotation -- returning any propagates unsafety", returned);
       }
 
       if (

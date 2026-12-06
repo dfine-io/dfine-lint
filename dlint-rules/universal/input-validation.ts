@@ -1,14 +1,14 @@
-// Every exported Server Action with user-constructible object params must call Zod
-// safeParse (or safeParseAsync, validate, validateAsync, as method or z.x) before business logic.
-// Branded IDs, primitives, and library types (Request, Headers) are not user-constructible.
+// An exported Server Action whose params take object data, unknown or any must run zod's safeParse, safeParseAsync,
+// validate or validateAsync on them; branded IDs, primitives and lib types holding only those are safe.
 import ts from "typescript";
 import {
   defineRule,
   hasDirective,
-  getExportedFunctions,
+  getAllExportedFunctions,
   isTypeReference,
   resolveCallBody,
   resolveCallee,
+  tracesToParameter,
 } from "@dfine-io-gmbh/dlint";
 
 // The checks that report a failure instead of throwing; validate() and validateAsync() exist from zod 4.5
@@ -79,11 +79,13 @@ function isLeafSafe(type: ts.Type, checker: ts.TypeChecker, path: Set<ts.Type> =
   return safe;
 }
 
-// A param type the caller can fill with its own object data: any member of a union, a generic through its constraint
+// A param type the caller can fill with its own object data: unknown or any, any member of a union, a generic through
+// its constraint, where none is unknown
 function isUserData(type: ts.Type, checker: ts.TypeChecker): boolean {
+  if (type.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) return true;
   if (type.flags & ts.TypeFlags.TypeParameter) {
     const constraint = checker.getBaseConstraintOfType(type);
-    return constraint !== undefined && isUserData(constraint, checker);
+    return constraint === undefined || isUserData(constraint, checker);
   }
   if (type.isUnion()) return type.types.some((t) => isUserData(t, checker));
   if (isLeafSafe(type, checker) || isObjectWithSafeProperties(type, checker)) return false;
@@ -91,11 +93,21 @@ function isUserData(type: ts.Type, checker: ts.TypeChecker): boolean {
   return (type.flags & (ts.TypeFlags.Object | ts.TypeFlags.NonPrimitive | ts.TypeFlags.Intersection)) !== 0;
 }
 
-// The callee is zod's safeParse, whatever the local name or the receiver's shape
-function isZodSafeParseCall(node: ts.Node, checker: ts.TypeChecker): boolean {
+// The input reads a parameter somewhere: the param itself, or an object, a call or a template built from it
+function readsParameter(input: ts.Node, checker: ts.TypeChecker): boolean {
+  const visit = (n: ts.Node): boolean => (ts.isIdentifier(n) && tracesToParameter(n, checker)) || (ts.forEachChild(n, visit) ?? false);
+  return visit(input);
+}
+
+// zod's safeParse, whatever the local name or the receiver's shape, on input built from a parameter; a check of a
+// constant validates nothing the caller sent
+function isZodSafeParseOfParam(node: ts.Node, checker: ts.TypeChecker): boolean {
   if (!ts.isCallExpression(node)) return false;
   const callee = resolveCallee(node, checker);
-  return callee?.packageName === "zod" && SAFE_PARSE_NAMES.has(callee.name);
+  if (callee?.packageName !== "zod" || !SAFE_PARSE_NAMES.has(callee.name)) return false;
+  // schema.safeParse(x) reads x, the exported z.safeParse(schema, x) its 2nd argument
+  const input = callee.symbol.flags & ts.SymbolFlags.Variable ? node.arguments[1] : node.arguments[0];
+  return input !== undefined && readsParameter(input, checker);
 }
 
 // The body runs one of those zod checks, itself or one call deep in a project helper
@@ -103,7 +115,7 @@ function bodyHasSafeParse(body: ts.Node, checker: ts.TypeChecker, delegate = tru
   // forEachChild stops at the first true
   const visit = (node: ts.Node): boolean => {
     const helper = delegate && ts.isCallExpression(node) ? resolveCallBody(checker, node) : null;
-    if (isZodSafeParseCall(node, checker) || (helper !== null && bodyHasSafeParse(helper, checker, false))) return true;
+    if (isZodSafeParseOfParam(node, checker) || (helper !== null && bodyHasSafeParse(helper, checker, false))) return true;
     return ts.forEachChild(node, visit) ?? false;
   };
   return visit(body);
@@ -117,14 +129,15 @@ export default defineRule({
   check(ctx) {
     if (!hasDirective(ctx.sourceFile, "use server")) return;
 
-    for (const fn of getExportedFunctions(ctx.sourceFile, ctx.checker)) {
+    // A nameless default export is a Server Action as well
+    for (const fn of getAllExportedFunctions(ctx.sourceFile, ctx.checker)) {
       if (!fn.body) continue;
       if (!fn.parameters.some((p) => isUserData(ctx.checker.getTypeAtLocation(p), ctx.checker))) continue;
       if (bodyHasSafeParse(fn.body, ctx.checker)) continue;
 
       ctx.reportAt(
-        fn.name,
-        `Add Zod safeParse or validate to ${fn.name.text} -- params are unsanitized`,
+        fn.name ?? fn.node,
+        `Add Zod safeParse or validate to ${fn.name?.text ?? "the default export"} -- params are unsanitized`,
         {
           action: "add-validation",
           pattern:

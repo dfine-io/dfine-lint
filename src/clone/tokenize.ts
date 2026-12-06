@@ -85,11 +85,20 @@ function tokenizeNode(node: ts.Node, tokens: string[]): void {
   ts.forEachChild(node, (child) => tokenizeNode(child, tokens));
 }
 
-// Both clone rules tokenize the whole program: one pass per source file serves both
-const blockCache = new WeakMap<ts.SourceFile, TokenizedBlock[]>();
+// The name a reader knows a function by: the variable or property a function expression is bound to (foo in
+// const foo = function bar() {}), else its declared name or the one its arrow is assigned to
+function blockName(fn: ts.SignatureDeclaration, sf: ts.SourceFile): string {
+  const parent = fn.parent;
+  const holder = ts.isFunctionExpression(fn) &&
+    (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent)) ? parent : fn;
+  return ts.getNameOfDeclaration(holder)?.getText(sf) ?? "<anonymous>";
+}
 
-/** Extract all function-level blocks from a source file as tokenized sequences */
-export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
+// Both clone rules tokenize the whole program: one pass per source file serves both
+const blockCache = new WeakMap<ts.SourceFile, readonly TokenizedBlock[]>();
+
+/** Extract all function-level blocks from a source file as tokenized sequences; the array is shared, so read-only */
+export function tokenizeFile(sf: ts.SourceFile): readonly TokenizedBlock[] {
   const cached = blockCache.get(sf);
   if (cached) return cached;
   const blocks: TokenizedBlock[] = [];
@@ -105,8 +114,7 @@ export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
         blocks.push({
           tokens,
           file: sf.fileName,
-          // The declared name, else the variable or property a function expression or arrow is assigned to
-          name: ts.getNameOfDeclaration(node)?.getText(sf) ?? "<anonymous>",
+          name: blockName(node, sf),
           line: line + 1,
           stmtCount,
           node,

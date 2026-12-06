@@ -140,40 +140,20 @@ function collectCallbackDeps(
   const deps = new Set<string>();
 
   function visit(n: ts.Node): void {
-    // An identifier has no children, so each skip below only ends its visit
+    // An identifier has no children: it is a dependency when declared in component scope, unless it is an
+    // identity-stable hook value or the callback's own name (const fn = useCallback(() => fn(), []))
     if (ts.isIdentifier(n)) {
-      if (isSkippableIdentifier(n)) {
-        return;
-      }
-
-      const sym = valueSymbolOf(n, checker);
-      if (!sym) {
-        return;
-      }
-      const resolved = resolveSymbol(checker, sym);
-
-      const valueDecl =
-        resolved.valueDeclaration ?? resolved.declarations?.[0];
-      if (!valueDecl) {
-        return;
-      }
-
-      // Must be declared in component scope
-      if (!isDeclaredBetween(valueDecl, componentFn, callback)) {
-        return;
-      }
-
-      // Skip identity-stable hook values
-      if (isStableHookValue(valueDecl, checker, stableSetterHooks, stableValueHooks)) {
-        return;
-      }
-
-      // Skip self-reference (const fn = useCallback(() => fn(), []))
-      if (isSelfReference(valueDecl, callback)) {
-        return;
-      }
-
-      deps.add(n.text);
+      const sym = isSkippableIdentifier(n) ? undefined : valueSymbolOf(n, checker);
+      const resolved = sym && resolveSymbol(checker, sym);
+      const valueDecl = resolved?.valueDeclaration ?? resolved?.declarations?.[0];
+      if (
+        valueDecl &&
+        isDeclaredBetween(valueDecl, componentFn, callback) &&
+        !isStableHookValue(valueDecl, checker, stableSetterHooks, stableValueHooks) &&
+        !isSelfReference(valueDecl, callback)
+      )
+        deps.add(n.text);
+      return;
     }
     ts.forEachChild(n, visit);
   }

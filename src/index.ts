@@ -30,9 +30,10 @@ export type {
 } from "./extractor-types.js";
 export {
   hasDirective,
+  getAllExportedFunctions,
   getExportedFunctions,
 } from "./core/program.js";
-export type { ExportedFunction } from "./core/program.js";
+export type { ExportedFunction, ExportedFunctionLike } from "./core/program.js";
 export { defineRule } from "./helpers/define-rule.js";
 export { defineExtractor } from "./helpers/define-extractor.js";
 export {
@@ -59,8 +60,10 @@ export {
   implicitAnyReturnName,
 } from "./helpers/ast.js";
 export { functionComplexity, isFunctionNode } from "./helpers/function-complexity.js";
+export type { FunctionComplexity } from "./helpers/function-complexity.js";
+export type { OptionReader } from "./helpers/option-reader.js";
 export { isNullishValue, isTypeReference } from "./helpers/type-predicates.js";
-export { tracesToParameter } from "./helpers/parameter-taint.js";
+export { tracesToParameter, tracesToSource } from "./helpers/parameter-taint.js";
 export {
   dbRootMethod,
   isDbCall,
@@ -68,6 +71,7 @@ export {
   isFromPackage,
   isTypeFromPackage,
   resolveCallee,
+  returnsReactElement,
 } from "./helpers/detection.js";
 export type { ResolvedCallee } from "./helpers/detection.js";
 export {

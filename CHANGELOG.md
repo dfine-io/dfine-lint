@@ -5,6 +5,11 @@
 - Added `ctx.ruleOption`: a rule reads typed `ruleOptions` values and gets its default when a key is unset
 - Added SDK helpers `tracesToParameter`, `functionComplexity`, `isFunctionNode` and `implicitAnyReturnName`
 - Added SDK helpers `isNullishValue`, `isTypeReference` and `sharesReceiverTypes`
+- Added SDK helpers `tracesToSource`, `returnsReactElement` and `getAllExportedFunctions`
+- Added the SDK types `FunctionComplexity`, `OptionReader` and `ExportedFunctionLike`
+- Changed `TokenizedBlock` fields and the `tokenizeFile` result to read-only, since the blocks are shared
+- Changed `functionComplexity` to also return branches, a cognitive score, nested functions and lines
+- Changed `--file-threshold` to exit 2 on a value that is no whole number, instead of turning it off
 - Added `minSyntacticStatements` to `semantic-clone`, to match `minStatements` of `syntactic-clone`
 - Changed a wrong `ruleOptions` value like `maxDepth: "4"` to exit 2 with the rule and key, not run silently
 - Changed a list option to take a single value too, so `syncIo: "openSync"` reads as `["openSync"]`
@@ -16,14 +21,20 @@
 - Changed `complexity` to report a constructor with more than 4 parameters
 - Removed the async-effect check of `react`, since `no-misused-promises` reports every async effect
 - Changed `no-ssrf` to flag only a URL that carries input, and no longer one built from module constants
+- Changed `no-ssrf` to stop at your own helper or a package call, as the other taint rules do
+- Changed `any-propagation` to report a named function returning `any` on its own, without `typescript`
+- Changed `input-validation` to treat `unknown`, `any` and unconstrained generic params as input
+- Changed `input-validation` to accept only a zod check that reads a parameter, not one of a constant
 - Changed `unnecessary-use-server` to report an action file that only other action files import
 - Changed `timings.phases.cache` to deprecated, always 0, as dlint no longer writes a build info file
 - Improved the taint rules and the page-param check to follow input through destructuring and casts
 - Improved taint tracing through local consts, `satisfies`, templates, `+`, `?:`, `??` and `||`
-- Improved taint tracing through built-in conversions such as `String(x)`, `new URL(x)` or `url.trim()`
+- Improved taint tracing through built-in conversions such as `String(x)`, `new URL(x)` or `[x].join()`
+- Improved taint tracing through Node's `path` and `url` helpers, so `path.join(base, p)` stays input
+- Improved `input-validation`, `no-ssrf` and `no-db-origin-client-boundary` to check a nameless default export
 - Improved the `no-non-literal-*` rules and `no-child-process` to flag input wrapped in `String(x)`
 - Improved `input-validation` on index signatures, intersections, constrained generics and `object` params
-- Improved `nested-component` to report only a function its scope mounts as a JSX tag
+- Improved `nested-component` to report a component mounted as a tag, a component prop or by `createElement`
 - Improved `semantic-clone` to report near-identical pairs under 10 statements
 - Improved `semantic-clone` to report the pairs `syntactic-clone` skips
 - Improved `unsafe-optional-chain` to check every link of a chain
@@ -35,6 +46,7 @@
 - Improved the html report to run only the extractors it reads, about 3.5 s less on 2,000 files
 - Improved the html report to build the TypeScript program once, about 4 s less on 2,000 files
 - Improved `--help` and `init` to answer without loading TypeScript, in about 30 ms instead of 170 ms
+- Improved rule options and clone receiver types to be read once per run, not once per file or pair
 - Fixed an import cycle deciding `no-client-server-only-import` and `unnecessary-use-server` by lint order
 - Fixed piped output being cut at 64 KiB, so `dlint --format json | jq` gets the whole report
 - Fixed `--path=<dir>`, which fell back to the working directory
@@ -43,7 +55,16 @@
 - Fixed the html report to keep `$` patterns and `{{...}}` in finding text as written
 - Fixed the Prompts and Categories counts, extractor scores and json `summary.actions` of the html report
 - Fixed rule and extractor paths on Windows
-- Fixed the complexity extractor to report the same cyclomatic number as the `complexity` rule
+- Fixed the complexity extractor to report the same cyclomatic, nesting and line numbers as `complexity`
+- Fixed `complexity` counting an else-if chain as nesting
+- Fixed `nested-component` reporting a component a factory defines once
+- Fixed `react` treating a setter as synced when it reads only a sibling of a dependency path
+- Fixed `any-propagation` reporting a returned member access on `any` twice
+- Fixed `simplification` reporting the empty return that `noImplicitReturns` needs
+- Fixed a regex tag getting past the quantifier limit with quantifiers after a literal `}`
+- Fixed the html report's `Verify:` commands to quote paths with spaces or shell characters
+- Fixed the html report coloring a project rule category named like `constructor`
+- Fixed clone findings naming a function expression by its inner name, not the variable it is bound to
 - Fixed `semantic-clone` comparing a pair on another function of the same name
 - Fixed `redundant-nullcheck` reporting the undefined check of a narrowed or unconstrained generic
 - Fixed `syntax` reporting a `using` declaration as `var`

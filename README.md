@@ -188,7 +188,7 @@ These constraints need types and cross-file information, so a text-based linter 
 
 `no-secrets` flags hardcoded credentials in string literals: keys for AWS, GitHub, Stripe, Google, Slack, 1Password, Anthropic and dozens more vendors, plus private keys. The [pattern set](assets/secret-patterns.json) is forked from [gitleaks](https://github.com/gitleaks/gitleaks) and keeps only formats that are unambiguous by prefix, with no entropy guessing; formats that are not secrets (ARNs, public or publishable keys, URLs) are dropped. Every pattern uses bounded quantifiers, so matching stays linear and cannot hang on crafted input (ReDoS), even on a 60 KB minified or base64 literal. Each pattern is checked against its own examples when it loads, and all matching happens locally.
 
-**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-ssrf`, `no-child-process`, `no-non-literal-*`) and the page-param check are best-effort checks within one function. They follow input through destructuring, a local variable's initial value, property reads, casts, templates, `+`, `?:`, `??`, `||` and built-in conversions such as `String(x)` or `url.trim()`. They do not follow your own helper functions or a later assignment to a variable. Treat both as one layer of defense, not as proof that the code is clean.
+**Scope:** the secret scan favors precision over recall. It catches credentials with a known vendor format, but not arbitrary high-entropy strings or secrets split across concatenations. The taint-based rules (`no-ssrf`, `no-child-process`, `no-non-literal-*`) and the page-param check are best-effort checks within one function. They follow input through destructuring, a local variable's initial value, property reads, casts, templates, `+`, `?:`, `??`, `||` built-in conversions such as `String(x)`, `url.trim()` or `[x].join()`, and Node's `path` and `url` helpers such as `path.join(dir, x)`. They do not follow your own helper functions, a package call, or a later assignment to a variable. Treat both as one layer of defense, not as proof that the code is clean.
 
 ## HTML report
 
@@ -336,6 +336,7 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `defineExtractor`           | Create an extractor for cross-rule data collection           |
 | `hasDirective`              | Check file-level directives (`"use server"`, `"use client"`) |
 | `getExportedFunctions`      | Functions exported from this file, export lists included     |
+| `getAllExportedFunctions`   | The same plus a nameless default export, with no `name`      |
 | `isInsideLoop`              | Does it run per loop iteration? Stops at function boundary   |
 | `isNullableType`            | Does the type (or constraint) include `null` or `undefined`? |
 | `hasOwnToString`            | Does the type have its own `toString()`?                     |
@@ -371,6 +372,7 @@ Fixes (`createFix`, `insertBefore`, `insertAfter`, `deleteNode`) and sub-checks 
 | `isWriteTarget`             | Is the expression assigned, incremented or deleted?          |
 | `valueSymbolOf`             | The variable an identifier names, `{ a }` shorthand included |
 | `tracesToParameter`         | Does an expression carry a function parameter's value?       |
+| `tracesToSource`            | Does an expression carry the value of a chosen declaration?  |
 | `isSameReference`           | Do two expressions name the same variable or property?       |
 | `isThenable`                | Does the type have a callable `then`?                        |
 | `tokenizeFile`              | Extract normalized token blocks for clone detection          |

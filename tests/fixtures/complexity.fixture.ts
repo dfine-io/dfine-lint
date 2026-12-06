@@ -58,3 +58,13 @@ export class Wide {
 export function simple(a: number) {
   return a + 1;
 }
+
+// NEGATIVE: an else-if chain stays on one nesting level, however long it runs
+export function grade(n: number): string {
+  if (n > 90) return "a";
+  else if (n > 80) return "b";
+  else if (n > 70) return "c";
+  else if (n > 60) return "d";
+  else if (n > 50) return "e";
+  return "f";
+}

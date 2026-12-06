@@ -94,8 +94,16 @@ export async function proxyAwaited(url: Promise<unknown>) {
   return fetch((<string>(await url)) satisfies string); // EXPECT: no-ssrf
 }
 
+// POSITIVE: a parameter in an array literal a lib method joins
+export async function proxyJoined(host: string) {
+  return fetch([host, "/api"].join("")); // EXPECT: no-ssrf
+}
+
 // NEGATIVE: a local function named fetch is not the global fetch
 export async function localFetch(url: string) {
   const fetch = async (u: string) => u;
   return fetch(url);
 }
+
+// POSITIVE: a nameless default export is a Server Action as well
+export default async (host: string) => fetch(host); // EXPECT: no-ssrf

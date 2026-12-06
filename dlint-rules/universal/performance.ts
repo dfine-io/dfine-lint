@@ -1,6 +1,5 @@
-// Flags performance antipatterns: regex built in loops, blocking fs calls, long method chains,
+// Performance antipatterns whose cost grows with scale: regex built in loops, blocking fs calls, long method chains,
 // array mutation inside .map()/.filter(), delete on collections and barrel imports.
-// These patterns cause O(n^2) or worse degradation at scale.
 import ts from "typescript";
 import { defineRule, extendsLibType, isBuiltinCollection, isInsideLoop, isNodeModulesDeclaration, isTypeOnlyImport, resolveCallee, resolveImportedModule } from "@dfine-io-gmbh/dlint";
 

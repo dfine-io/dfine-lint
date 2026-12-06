@@ -10,7 +10,7 @@ import {
   isLibDeclaration,
   isNodeModulesDeclaration,
   isBuiltinCollection,
-  valueSymbolOf,
+  isSameReference,
 } from "@dfine-io-gmbh/dlint";
 
 // ===========================================================================
@@ -47,26 +47,18 @@ function isCallbackArgument(fn: ts.Node): boolean {
 }
 
 function collectUsedProps(
-  paramSymbol: ts.Symbol,
+  param: ts.Identifier,
   checker: ts.TypeChecker,
   node: ts.Node,
   used: Set<string>
 ): void {
-  if (
-    ts.isPropertyAccessExpression(node) &&
-    ts.isIdentifier(node.expression)
-  ) {
-    const sym = valueSymbolOf(node.expression, checker);
-    if (sym === paramSymbol) used.add(node.name.text);
-  }
+  if (ts.isPropertyAccessExpression(node) && isSameReference(node.expression, param, checker)) used.add(node.name.text);
   if (
     ts.isVariableDeclaration(node) &&
     ts.isObjectBindingPattern(node.name) &&
-    node.initializer &&
-    ts.isIdentifier(node.initializer)
+    node.initializer
   ) {
-    const sym = valueSymbolOf(node.initializer, checker);
-    if (sym === paramSymbol) {
+    if (isSameReference(node.initializer, param, checker)) {
       for (const el of node.name.elements) {
         if (ts.isBindingElement(el) && !el.dotDotDotToken && ts.isIdentifier(el.name)) {
           used.add(
@@ -79,18 +71,17 @@ function collectUsedProps(
     }
   }
   ts.forEachChild(node, (child) =>
-    collectUsedProps(paramSymbol, checker, child, used)
+    collectUsedProps(param, checker, child, used)
   );
 }
 
 function isPassedThrough(
-  paramSymbol: ts.Symbol,
+  param: ts.Identifier,
   checker: ts.TypeChecker,
   body: ts.Node
 ): boolean {
   // The parameter itself, read by name
-  const isParam = (expr: ts.Expression | undefined): boolean =>
-    !!expr && ts.isIdentifier(expr) && valueSymbolOf(expr, checker) === paramSymbol;
+  const isParam = (expr: ts.Expression | undefined): boolean => !!expr && isSameReference(expr, param, checker);
   // forEachChild stops at the first true
   const check = (node: ts.Node): boolean => {
     // Spread: [...param], fn(...param), {...param}
@@ -132,10 +123,8 @@ export default defineRule({
 
       for (const param of node.parameters) {
         if (!ts.isIdentifier(param.name)) continue;
-        const paramName = param.name.text;
-
-        const paramSymbol = ctx.checker.getSymbolAtLocation(param.name);
-        if (!paramSymbol) continue;
+        const paramId = param.name;
+        const paramName = paramId.text;
 
         // --- Sub-check 2: partial-type-param ---
         if (
@@ -146,9 +135,9 @@ export default defineRule({
           if (!innerTypeArg) continue;
           const innerType = ctx.checker.getTypeFromTypeNode(innerTypeArg);
           const innerProps = innerType.getProperties();
-          if (innerProps.length > 0 && !isPassedThrough(paramSymbol, ctx.checker, node.body)) {
+          if (innerProps.length > 0 && !isPassedThrough(paramId, ctx.checker, node.body)) {
             const used = new Set<string>();
-            collectUsedProps(paramSymbol, ctx.checker, node.body, used);
+            collectUsedProps(paramId, ctx.checker, node.body, used);
             if (used.size > 0 && used.size <= partialPickMaxFields && used.size < innerProps.length) {
               const inner = innerTypeArg.getText(ctx.sourceFile);
               ctx.reportAt(
@@ -203,11 +192,11 @@ export default defineRule({
 
         const allProps = paramType.getProperties();
         if (allProps.length < minProperties) continue;
-        if (isPassedThrough(paramSymbol, ctx.checker, node.body))
+        if (isPassedThrough(paramId, ctx.checker, node.body))
           continue;
 
         const usedProps = new Set<string>();
-        collectUsedProps(paramSymbol, ctx.checker, node.body, usedProps);
+        collectUsedProps(paramId, ctx.checker, node.body, usedProps);
         const ratio = usedProps.size / allProps.length;
         if (ratio < usageThreshold && usedProps.size > 0) {
           ctx.reportAt(

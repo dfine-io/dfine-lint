@@ -30,10 +30,10 @@ const tagRegexes = new Map<string, RegExp>();
 function compileRegexTags(tags: readonly string[]): void {
   for (const tag of tags) {
     if ((!tag.startsWith("^") && !tag.endsWith("$")) || tagRegexes.has(tag)) continue;
-    // An escaped character is a literal; a ? after ( names a group kind and one after a quantifier makes
-    // it lazy, so none of them counts
-    const bare = tag.replace(/\\./g, "x");
-    const quantifiers = bare.match(/(?<![(*+?}])[*+?{]/g)?.length ?? 0;
+    // An escaped character is a literal and a {n,m} quantifier one { token, so a literal } still counts before a *;
+    // a ? after ( names a group kind and one after a quantifier makes it lazy, so neither counts
+    const bare = tag.replace(/\\./g, "x").replace(/\{\d+(?:,\d*)?\}/g, "{");
+    const quantifiers = bare.match(/(?<![(*+?{])[*+?{]/g)?.length ?? 0;
     const alternatives = bare.match(/\|/g)?.length ?? 0;
     if (/\)[*+{]/.test(bare) || quantifiers > MAX_TAG_QUANTIFIERS || alternatives > MAX_TAG_ALTERNATIVES) {
       throw new Error(
