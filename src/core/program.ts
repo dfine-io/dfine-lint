@@ -15,7 +15,7 @@ function isOptionError(d: ts.Diagnostic): boolean {
 // --fix lints again after writing, so two programs read one tsconfig: print each warning once per process
 const reportedWarnings = new Set<string>();
 
-function parseTsconfig(projectPath: string, tsconfigPath?: string): ts.ParsedCommandLine {
+function createProgram(projectPath: string, tsconfigPath?: string): ts.Program {
   const configPath = resolve(projectPath, tsconfigPath ?? "tsconfig.json");
   const configText = ts.sys.readFile(configPath);
   if (configText === undefined) throw new Error(`tsconfig not found or unreadable: ${configPath}`);
@@ -41,33 +41,16 @@ function parseTsconfig(projectPath: string, tsconfigPath?: string): ts.ParsedCom
     reportedWarnings.add(warning);
     process.stderr.write(warning);
   }
-  return parsed;
+  return ts.createProgram(parsed.fileNames, parsed.options);
 }
 
 /** A program with its type checker set up, and the milliseconds both took */
 export type BuiltProgram = { readonly program: ts.Program; readonly buildMs: number };
 
-/** The program a lint after --fix starts from, and the absolute paths of the files the fixes rewrote */
-export type ProgramBeforeFixes = { readonly program: ts.Program; readonly rewrittenFiles: ReadonlySet<string> };
-
-// A host that hands back the first program's parsed and bound tree for every file the fixes left alone
-function createRelintHost(options: ts.CompilerOptions, beforeFixes: ProgramBeforeFixes): ts.CompilerHost {
-  const host = ts.createCompilerHost(options);
-  const readSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
-    const kept = beforeFixes.rewrittenFiles.has(resolve(fileName)) ? undefined : beforeFixes.program.getSourceFile(fileName);
-    return kept ?? readSourceFile(fileName, languageVersion, onError, shouldCreate);
-  };
-  return host;
-}
-
-/** Builds the program and its type checker, timed as the --benchmark program phase; after --fix only the rewritten files are parsed again */
-export function buildProgram(projectPath: string, tsconfigPath?: string, beforeFixes?: ProgramBeforeFixes): BuiltProgram {
+/** Builds the program and its type checker, timed as the --benchmark program phase */
+export function buildProgram(projectPath: string, tsconfigPath?: string): BuiltProgram {
   const start = performance.now();
-  const { fileNames, options } = parseTsconfig(projectPath, tsconfigPath);
-  const program = beforeFixes
-    ? ts.createProgram({ rootNames: fileNames, options, host: createRelintHost(options, beforeFixes), oldProgram: beforeFixes.program })
-    : ts.createProgram(fileNames, options);
+  const program = createProgram(projectPath, tsconfigPath);
   program.getTypeChecker();
   return { program, buildMs: performance.now() - start };
 }
