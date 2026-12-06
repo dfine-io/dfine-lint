@@ -30,7 +30,10 @@ export default {
   referencesDir: ".dlint/references",
   extractorsDir: ".dlint/extractors", // extractor definitions for --extract
   baseBranch: "origin/main", // what --branch diffs against (default)
-  tags: ["db.select", "^audit.*$"], // calls --extract tags; a plain string matches exactly, one starting with ^ or ending with $ is a regex, and a regex that repeats a group like (a+)* matches nothing
+  // calls --extract tags: a plain string matches a called function or method name exactly (select for db.select()),
+  // one starting with ^ or ending with $ is a regex; a regex with more than 2 quantifiers (* + ? {), more than
+  // 8 alternatives (|) or a repeated group stops the run with a config error, as does one that does not compile
+  tags: ["select", "^audit.*$"],
   directive: "use server", // only functions in files with this directive are tagged
   groups: [{ id: "opinionated", severity: "error" }],
   ruleOptions: {

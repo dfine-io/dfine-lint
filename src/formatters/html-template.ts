@@ -74,11 +74,16 @@ function renderScoreCards(scores: readonly ScoreCard[]): string {
       let color = "var(--red)";
       if (s.pct >= 80) color = "var(--green)";
       else if (s.pct >= 50) color = "var(--amber)";
+      // A card without a total shows its raw count, as a percent of nothing means nothing
+      const hasTotal = s.total > 0;
+      const value = hasTotal ? `${s.pct}<span class="unit">%</span>` : `${s.value}<span class="unit"> items</span>`;
+      const barWidth = hasTotal ? s.pct : Math.max(0, 100 - s.value);
+      const counted = hasTotal ? `${s.value}/${s.total}` : `${s.value}`;
       return (
         `<div class="card"><div class="label">${esc(s.label)}</div>` +
-        `<div class="value" style="color:${color}">${s.total > 0 ? String(s.pct) + '<span class="unit">%</span>' : String(s.value) + '<span class="unit"> items</span>'}</div>` +
-        `<div class="bar"><div class="bar-fill" style="width:${s.total > 0 ? s.pct : Math.max(0, 100 - s.value)}%;background:${color}"></div></div>` +
-        `<div class="source">${s.value}${s.total > 0 ? "/" + String(s.total) + " — " : " — "}${esc(s.source)}</div></div>`
+        `<div class="value" style="color:${color}">${value}</div>` +
+        `<div class="bar"><div class="bar-fill" style="width:${barWidth}%;background:${color}"></div></div>` +
+        `<div class="source">${counted} — ${esc(s.source)}</div></div>`
       );
     })
     .join("");
@@ -102,7 +107,7 @@ function renderSubStats(s: ReportSummary): string {
 }
 
 function renderFindingsTable(groups: readonly FindingGroup[]): string {
-  const maxCount = Math.max(...groups.map((g) => g.count), 1);
+  const maxCount = Math.max(...groups.map((g) => g.count));
   const rows = groups
     .map((g) => {
       const barWidth = Math.round((g.count / maxCount) * 66);
@@ -138,7 +143,7 @@ function renderCategoryTable(groups: readonly FindingGroup[]): string {
     .sort((a, b) => b[1] - a[1])
     .map(
       ([cat, count]) =>
-        `<tr><td style="color:var(--${catColor(cat)})">${esc(cat)}</td><td style="text-align:right">${count}</td><td style="text-align:right">${total > 0 ? ((count / total) * 100).toFixed(1) : 0}%</td></tr>`,
+        `<tr><td style="color:var(--${catColor(cat)})">${esc(cat)}</td><td style="text-align:right">${count}</td><td style="text-align:right">${((count / total) * 100).toFixed(1)}%</td></tr>`,
     )
     .join("");
   return `<table><thead><tr><th>Category</th><th style="text-align:right">Findings</th><th style="text-align:right">%</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -634,8 +639,9 @@ document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click'
 function toggleRule(el){el.classList.toggle('open');el.nextElementSibling.classList.toggle('open')}
 function toggleRoute(el){var f=el.nextElementSibling;if(f)f.style.display=f.style.display==='none'?'block':'none'}
 function copyPrompt(btn){var text=btn.parentElement.textContent.replace('Copy','').trim();navigator.clipboard.writeText(text);btn.textContent='Copied!';setTimeout(function(){btn.textContent='Copy'},1500)}
-function searchRules(q){var lq=q.toLowerCase();document.querySelectorAll('.rule-group[data-category]').forEach(function(g){var match=!q||g.textContent.toLowerCase().indexOf(lq)>=0;g.style.display=match?'':'none'});updateShowing()}
-function filterRules(){var active=[];document.querySelectorAll('.chip.active').forEach(function(c){var t=c.textContent.trim().split(' ')[0];if(t)active.push(t)});document.querySelectorAll('.rule-group[data-category]').forEach(function(g){var cat=g.getAttribute('data-category');g.style.display=active.indexOf(cat)>=0?'':'none'});updateShowing()}
+var ruleQuery='';
+function searchRules(q){ruleQuery=q.toLowerCase();filterRules()}
+function filterRules(){var active=[];document.querySelectorAll('.chip.active').forEach(function(c){var t=c.textContent.trim().split(' ')[0];if(t)active.push(t)});document.querySelectorAll('.rule-group[data-category]').forEach(function(g){var show=active.indexOf(g.getAttribute('data-category'))>=0&&(!ruleQuery||g.textContent.toLowerCase().indexOf(ruleQuery)>=0);g.style.display=show?'':'none'});updateShowing()}
 function updateShowing(){var all=document.querySelectorAll('.rule-group[data-category]');var visible=0;all.forEach(function(g){if(g.style.display!=='none')visible++});var el=document.getElementById('rule-showing');if(el)el.textContent='Showing '+visible+' of '+all.length+' rules'}
 updateShowing();
 </script>
