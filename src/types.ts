@@ -1,10 +1,10 @@
 import type ts from "typescript";
 import type { OptionReader } from "./helpers/option-reader.js";
-import type { OUTPUT_FORMATS } from "./core/constants.js";
+import type { GAP_SEVERITIES, OUTPUT_FORMATS } from "./core/constants.js";
 
 export type Severity = "error" | "warning";
 
-export type GapSeverity = "critical" | "high" | "medium" | "low";
+export type GapSeverity = (typeof GAP_SEVERITIES)[number];
 type DeclarationKind = "enum" | "interface" | "type-alias" | "constant" | "function";
 
 export type TextChange = {

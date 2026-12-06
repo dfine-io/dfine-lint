@@ -1,6 +1,7 @@
 // html-template.ts — Obsidian v2 Template with {{}} injection system
 // Pre-renders all HTML server-side. Client JS handles only UI interactions (tabs, search, toggle, copy).
 
+import { basename } from "node:path";
 import type {
   ReportData,
   FileFindings,
@@ -8,7 +9,16 @@ import type {
   GapItem,
   ScoreCard,
 } from "./html-data.js";
+import type { GapSeverity } from "../types.js";
+import { GAP_SEVERITIES } from "../core/constants.js";
 import { esc } from "./esc.js";
+
+const GAP_COLORS = {
+  critical: "var(--red)",
+  high: "var(--amber)",
+  medium: "var(--cyan)",
+  low: "var(--dim)",
+} as const satisfies Record<GapSeverity, string>;
 
 // === Template injection ===
 
@@ -22,8 +32,11 @@ function inject(template: string, vars: Record<string, string>): string {
 // === Entry point ===
 
 export function generateTemplate(data: ReportData): string {
+  const analyzed = analyzeRules(data.findingsByRule, data.findingsByFile);
+  const clones = cloneFindings(data.findingsByFile);
+  const severityGroups = gapsBySeverity(data.gaps);
   return inject(TEMPLATE, {
-    META_PROJECT: esc(data.meta.projectPath.split("/").pop() ?? "dlint"),
+    META_PROJECT: esc(basename(data.meta.projectPath) || "dlint"),
     META_FILES: String(data.summary.files),
     META_RULES: String(data.summary.rules),
     META_FINDINGS: String(data.summary.findings),
@@ -37,19 +50,17 @@ export function generateTemplate(data: ReportData): string {
     GAP_SUMMARY: renderGapSummary(data.gaps),
     RULE_COUNT: String(data.findingsByRule.length),
     RULE_CHIPS: renderFilterChips(data.findingsByRule),
-    RULE_GROUPS: renderRuleGroups(data.findingsByFile, data.findingsByRule),
-    DUPLICATION_COUNT: String(countCloneFindings(data.findingsByFile)),
-    DUPLICATION_CONTENT: renderDuplicationFromFindings(data.findingsByFile),
+    RULE_GROUPS: renderRuleGroups(data.findingsByFile, analyzed),
+    DUPLICATION_COUNT: String(clones.length),
+    DUPLICATION_CONTENT: renderDuplication(clones),
     GAP_COUNT: String(data.gaps.length),
     GAP_TABLE: renderGapTable(data.gaps),
-    SEVERITY_PROMPTS: renderSeverityPrompts(data.gaps),
-    PROMPT_COUNT: String(data.prompts.length + data.findingsByRule.length + 4),
-    FIX_ALL_PROMPT: renderFixAllPrompt(data),
-    PER_RULE_PROMPTS: renderPerRulePrompts(
-      data.findingsByRule,
-      data.findingsByFile,
-    ),
-    PER_SEVERITY_PROMPTS: renderPerSeverityPrompts(data.gaps),
+    SEVERITY_PROMPTS: renderSeverityPrompts(severityGroups),
+    // The prompts tab shows one fix-all prompt, one per rule and one per severity that has gaps
+    PROMPT_COUNT: String(1 + analyzed.length + severityGroups.length),
+    FIX_ALL_PROMPT: renderFixAllPrompt(data, analyzed),
+    PER_RULE_PROMPTS: renderPerRulePrompts(analyzed),
+    PER_SEVERITY_PROMPTS: renderPerSeverityPrompts(severityGroups),
   });
 }
 
@@ -76,9 +87,9 @@ function renderSubStats(s: ReportData["summary"]): string {
     { num: s.files, lbl: "Files" },
     { num: s.rules, lbl: "Rules" },
     { num: s.findings, lbl: "Findings" },
-    { num: s.actions, lbl: "Actions" },
+    { num: s.directiveFunctions, lbl: "Functions" },
     { num: s.fixable, lbl: "Fixable" },
-    { num: 4, lbl: "Categories" },
+    { num: s.categories, lbl: "Categories" },
   ];
   return items
     .map(
@@ -110,10 +121,16 @@ function renderFindingsTable(groups: readonly FindingGroup[]): string {
   );
 }
 
-function renderCategoryTable(groups: readonly FindingGroup[]): string {
+// Findings per category, in the order the categories first appear
+function countByCategory(groups: readonly FindingGroup[]): Map<string, number> {
   const cats = new Map<string, number>();
   for (const g of groups)
     cats.set(g.category, (cats.get(g.category) ?? 0) + g.count);
+  return cats;
+}
+
+function renderCategoryTable(groups: readonly FindingGroup[]): string {
+  const cats = countByCategory(groups);
   const total = [...cats.values()].reduce((s, c) => s + c, 0);
   const rows = [...cats.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -130,34 +147,25 @@ function renderTopFiles(files: readonly FileFindings[]): string {
     .slice(0, 5)
     .map(
       (f) =>
-        `<tr><td style="color:var(--cyan)">${esc(f.file.split("/").pop() ?? f.file)}</td><td style="text-align:right">${f.findings.length}</td></tr>`,
+        `<tr><td style="color:var(--cyan)">${esc(basename(f.file))}</td><td style="text-align:right">${f.findings.length}</td></tr>`,
     )
     .join("");
   return `<table><thead><tr><th>File</th><th style="text-align:right">#</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function renderGapSummary(gaps: readonly GapItem[]): string {
-  const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 } satisfies Record<GapSeverity, number>;
   for (const g of gaps) counts[g.severity]++;
-  const colors = {
-    critical: "var(--red)",
-    high: "var(--amber)",
-    medium: "var(--cyan)",
-    low: "var(--dim)",
-  };
-  return (["critical", "high", "medium", "low"] as const)
+  return GAP_SEVERITIES
     .map(
       (s) =>
-        `<div class="gap-card"><div class="num" style="color:${colors[s]}">${counts[s]}</div><div class="lbl">${s}</div></div>`,
+        `<div class="gap-card"><div class="num" style="color:${GAP_COLORS[s]}">${counts[s]}</div><div class="lbl">${s}</div></div>`,
     )
     .join("");
 }
 
 function renderFilterChips(groups: readonly FindingGroup[]): string {
-  const cats = new Map<string, number>();
-  for (const g of groups)
-    cats.set(g.category, (cats.get(g.category) ?? 0) + g.count);
-  return [...cats.entries()]
+  return [...countByCategory(groups).entries()]
     .map(
       ([cat, count]) =>
         `<div class="chip chip-${cat} active" onclick="this.classList.toggle('active');filterRules()">${cat} <span style="opacity:0.5">${count}</span></div>`,
@@ -167,7 +175,7 @@ function renderFilterChips(groups: readonly FindingGroup[]): string {
 
 function renderRuleGroups(
   byFile: readonly FileFindings[],
-  byRule: readonly FindingGroup[],
+  analyzed: readonly AnalyzedRule[],
 ): string {
   // Build: rule → {category, files: {route → {file → violations[]}}}
   const ruleFileMap = new Map<
@@ -193,8 +201,8 @@ function renderRuleGroups(
     }
   }
 
-  return byRule
-    .map((rule) => {
+  return analyzed
+    .map(({ group: rule, prompt }) => {
       const routeMap = ruleFileMap.get(rule.ruleId);
       const totalFiles = routeMap
         ? [...routeMap.values()].reduce((s, fm) => s + fm.size, 0)
@@ -212,7 +220,7 @@ function renderRuleGroups(
           for (const [filePath, violations] of [...fileMap.entries()].sort(
             (a, b) => b[1].length - a[1].length,
           )) {
-            const fileName = filePath.split("/").pop() ?? filePath;
+            const fileName = basename(filePath);
             const violationsHtml = violations
               .sort((a, b) => a.line - b.line)
               .map(
@@ -226,14 +234,6 @@ function renderRuleGroups(
         }
       }
 
-      const analysis = analyzeRule(
-        rule.ruleId,
-        rule.category,
-        rule.description,
-        rule.count,
-        byFile,
-      );
-      const promptText = buildRichPrompt(analysis);
       const warnBadge = rule.isWarningOnly
         ? '<span class="sev sev-l" style="margin-left:6px">warning</span>'
         : "";
@@ -244,7 +244,7 @@ function renderRuleGroups(
         `<span class="count">${rule.count} findings · ${totalFiles} files</span>${warnBadge}` +
         `<span class="cat cat-${esc(rule.category)}">${esc(rule.category)}</span></div>` +
         `<div class="rule-body">${routeHtml}` +
-        `<div class="prompt-block"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(promptText)}</div>` +
+        `<div class="prompt-block"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(prompt)}</div>` +
         `</div></div>`
       );
     })
@@ -253,37 +253,21 @@ function renderRuleGroups(
 
 const CLONE_RULES = new Set(["semantic-clone", "syntactic-clone"]);
 
-function countCloneFindings(byFile: readonly FileFindings[]): number {
-  let count = 0;
-  for (const ff of byFile)
-    for (const f of ff.findings) {
-      if (CLONE_RULES.has(f.rule)) count++;
-    }
-  return count;
+type CloneFinding = { file: string; line: number; message: string; rule: string };
+
+// The findings of the two clone rules, for the duplication tab and its badge
+function cloneFindings(byFile: readonly FileFindings[]): CloneFinding[] {
+  return byFile.flatMap((ff) =>
+    ff.findings
+      .filter((f) => CLONE_RULES.has(f.rule))
+      .map((f) => ({ file: ff.file, line: f.line, message: f.message, rule: f.rule })),
+  );
 }
 
-function renderDuplicationFromFindings(
-  byFile: readonly FileFindings[],
-): string {
-  const findings: {
-    file: string;
-    line: number;
-    message: string;
-    rule: string;
-  }[] = [];
-  for (const ff of byFile)
-    for (const f of ff.findings) {
-      if (CLONE_RULES.has(f.rule))
-        findings.push({
-          file: ff.file,
-          line: f.line,
-          message: f.message,
-          rule: f.rule,
-        });
-    }
+function renderDuplication(findings: readonly CloneFinding[]): string {
   if (findings.length === 0)
     return `<div style="padding:40px;text-align:center;color:var(--green)">No code duplication detected.</div>`;
-  const byRule = new Map<string, typeof findings>();
+  const byRule = new Map<string, CloneFinding[]>();
   for (const f of findings) {
     const g = byRule.get(f.rule) ?? [];
     g.push(f);
@@ -293,7 +277,7 @@ function renderDuplicationFromFindings(
   for (const [ruleId, items] of byRule) {
     html += `<div class="section-title">${esc(ruleId)} (${items.length})</div>`;
     for (const f of items) {
-      const fileName = f.file.split("/").pop() ?? f.file;
+      const fileName = basename(f.file);
       html +=
         `<div class="rule-group" style="margin-bottom:6px">` +
         `<div class="rule-header" onclick="toggleRule(this)"><span class="arrow">▶</span>` +
@@ -324,53 +308,53 @@ function renderGapTable(gaps: readonly GapItem[]): string {
   return `<table><thead><tr><th>File</th><th>Action</th><th>Severity</th><th>Issue</th><th>Fix Hint</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function renderSeverityPrompts(gaps: readonly GapItem[]): string {
-  if (gaps.length === 0) return "";
-  const sevs = ["critical", "high", "medium", "low"] as const;
-  const colors = {
-    critical: "var(--red)",
-    high: "var(--amber)",
-    medium: "var(--cyan)",
-    low: "var(--dim)",
-  };
-  return sevs
-    .map((sev) => {
-      const items = gaps.filter((g) => g.severity === sev);
-      if (items.length === 0) return "";
+type SeverityGroup = { sev: GapSeverity; items: GapItem[]; files: string[] };
+
+// Gaps per severity, most urgent first, with the files each touches; a severity without gaps is left out
+function gapsBySeverity(gaps: readonly GapItem[]): SeverityGroup[] {
+  return GAP_SEVERITIES.map((sev) => {
+    const items = gaps.filter((g) => g.severity === sev);
+    return { sev, items, files: [...new Set(items.map((g) => g.file))] };
+  }).filter((group) => group.items.length > 0);
+}
+
+// One severity's prompt: a count header, the body lines, and the command that verifies the files
+function severityPrompt({ sev, items, files }: SeverityGroup, body: readonly string[]): string {
+  return [
+    `[${sev.toUpperCase()}] ${items.length} findings across ${files.length} files`,
+    "",
+    ...body,
+    "",
+    `Verify: npx dlint --files ${files.join(" ")}`,
+  ].join("\n");
+}
+
+function renderSeverityPrompts(groups: readonly SeverityGroup[]): string {
+  return groups
+    .map((group) => {
+      const { sev, items } = group;
       const ruleBreakdown = new Map<string, number>();
-      for (const g of items)
-        ruleBreakdown.set(
-          (g.issue.split("—")[0] ?? "").trim(),
-          (ruleBreakdown.get((g.issue.split("—")[0] ?? "").trim()) ?? 0) + 1,
-        );
-      const files = [...new Set(items.map((g) => g.file))];
-      const lines: string[] = [];
-      lines.push(
-        `[${sev.toUpperCase()}] ${items.length} findings across ${files.length} files`,
-      );
-      lines.push("");
-      if (ruleBreakdown.size > 1) {
-        lines.push("Issue breakdown:");
-        for (const [issue, ct] of [...ruleBreakdown.entries()].sort(
-          (a, b) => b[1] - a[1],
-        ))
-          lines.push(`  - ${issue} (${ct})`);
-        lines.push("");
+      for (const g of items) {
+        const issue = (g.issue.split("—")[0] ?? "").trim();
+        ruleBreakdown.set(issue, (ruleBreakdown.get(issue) ?? 0) + 1);
       }
-      lines.push("Affected files with fix hints:");
-      for (const g of items) lines.push(`  - ${g.file}: ${g.fixHint}`);
-      lines.push("");
-      lines.push(`Verify: npx dlint --files ${files.join(" ")}`);
-      const promptText = lines.join("\n");
+      const breakdown = ruleBreakdown.size > 1
+        ? ["Issue breakdown:", ...[...ruleBreakdown.entries()].sort((a, b) => b[1] - a[1]).map(([issue, ct]) => `  - ${issue} (${ct})`), ""]
+        : [];
+      const promptText = severityPrompt(group, [
+        ...breakdown,
+        "Affected files with fix hints:",
+        ...items.map((g) => `  - ${g.file}: ${g.fixHint}`),
+      ]);
       return (
-        `<div class="rule-group"><div class="rule-header" onclick="toggleRule(this)"><span class="arrow">▶</span><span class="name" style="color:${colors[sev]}">${sev} — ${items.length} findings</span></div>` +
-        `<div class="rule-body"><div class="prompt-block" style="border-left-color:${colors[sev]}"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(promptText)}</div></div></div>`
+        `<div class="rule-group"><div class="rule-header" onclick="toggleRule(this)"><span class="arrow">▶</span><span class="name" style="color:${GAP_COLORS[sev]}">${sev} — ${items.length} findings</span></div>` +
+        `<div class="rule-body"><div class="prompt-block" style="border-left-color:${GAP_COLORS[sev]}"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(promptText)}</div></div></div>`
       );
     })
     .join("");
 }
 
-function renderFixAllPrompt(data: ReportData): string {
+function renderFixAllPrompt(data: ReportData, analyzed: readonly AnalyzedRule[]): string {
   const allFiles = [...new Set(data.findingsByFile.map((f) => f.file))];
   const lines: string[] = [];
   lines.push(
@@ -380,14 +364,7 @@ function renderFixAllPrompt(data: ReportData): string {
   lines.push("Priority: CRITICAL -> HIGH -> MEDIUM -> LOW");
   lines.push("");
   lines.push("Rule breakdown:");
-  for (const g of data.findingsByRule) {
-    const analysis = analyzeRule(
-      g.ruleId,
-      g.category,
-      g.description,
-      g.count,
-      data.findingsByFile,
-    );
+  for (const { group: g, analysis } of analyzed) {
     const subSummary =
       analysis.subChecks.length > 1
         ? " (" +
@@ -404,7 +381,7 @@ function renderFixAllPrompt(data: ReportData): string {
     `Top files by finding count (${Math.min(allFiles.length, 10)} of ${allFiles.length}):`,
   );
   for (const f of data.findingsByFile.slice(0, 10)) {
-    lines.push(`  - ${f.file.split("/").pop()} (${f.findings.length})`);
+    lines.push(`  - ${basename(f.file)} (${f.findings.length})`);
   }
   lines.push("");
   lines.push(`Verify per batch: npx dlint --files [changed-files]`);
@@ -412,50 +389,20 @@ function renderFixAllPrompt(data: ReportData): string {
   return `<div class="prompt-block"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(lines.join("\n"))}</div>`;
 }
 
-function renderPerRulePrompts(
-  groups: readonly FindingGroup[],
-  byFile: readonly FileFindings[],
-): string {
-  return groups
-    .map((g) => {
-      const analysis = analyzeRule(
-        g.ruleId,
-        g.category,
-        g.description,
-        g.count,
-        byFile,
-      );
-      const promptText = buildRichPrompt(analysis);
-      return `<div class="prompt-block" style="border-left-color:var(--${catColor(g.category)})"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(promptText)}</div>`;
-    })
+function renderPerRulePrompts(analyzed: readonly AnalyzedRule[]): string {
+  return analyzed
+    .map(({ group: g, prompt }) =>
+      `<div class="prompt-block" style="border-left-color:var(--${catColor(g.category)})"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(prompt)}</div>`)
     .join("");
 }
 
-function renderPerSeverityPrompts(gaps: readonly GapItem[]): string {
-  if (gaps.length === 0)
+function renderPerSeverityPrompts(groups: readonly SeverityGroup[]): string {
+  if (groups.length === 0)
     return `<div style="padding:20px;text-align:center;color:var(--dim)">No severity-based prompts — no gaps detected.</div>`;
-  const sevs = ["critical", "high", "medium", "low"] as const;
-  const colors = {
-    critical: "var(--red)",
-    high: "var(--amber)",
-    medium: "var(--cyan)",
-    low: "var(--dim)",
-  };
-  return sevs
-    .map((sev) => {
-      const items = gaps.filter((g) => g.severity === sev);
-      if (items.length === 0) return "";
-      const files = [...new Set(items.map((g) => g.file))];
-      const lines: string[] = [];
-      lines.push(
-        `[${sev.toUpperCase()}] ${items.length} findings across ${files.length} files`,
-      );
-      lines.push("");
-      for (const g of items)
-        lines.push(`- ${g.action} (${g.file}): ${g.fixHint}`);
-      lines.push("");
-      lines.push(`Verify: npx dlint --files ${files.join(" ")}`);
-      return `<div class="prompt-block" style="border-left-color:${colors[sev]}"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(lines.join("\n"))}</div>`;
+  return groups
+    .map((group) => {
+      const promptText = severityPrompt(group, group.items.map((g) => `- ${g.action} (${g.file}): ${g.fixHint}`));
+      return `<div class="prompt-block" style="border-left-color:${GAP_COLORS[group.sev]}"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(promptText)}</div>`;
     })
     .join("");
 }
@@ -479,10 +426,8 @@ function catColor(category: string): string {
 
 function extractRoute(filePath: string): string {
   const parts = filePath.split("/");
-  const dir = parts.slice(0, -1);
-  if (dir.length >= 3) return dir.slice(-3).join("/");
-  if (dir.length >= 2) return dir.slice(-2).join("/");
-  return dir.join("/") || "root";
+  // The last three directories, fewer where the path is shorter
+  return parts.slice(0, -1).slice(-3).join("/") || "root";
 }
 
 // === Rich Prompt System ===
@@ -498,25 +443,32 @@ type RuleAnalysis = {
   allFilePaths: string[];
 };
 
-function analyzeRule(
-  ruleId: string,
-  category: string,
-  description: string,
-  count: number,
-  byFile: readonly FileFindings[],
-): RuleAnalysis {
-  const messageCounts = new Map<string, number>();
-  const fileCounts = new Map<string, number>();
+type AnalyzedRule = { group: FindingGroup; analysis: RuleAnalysis; prompt: string };
+// Per rule: how often each message pattern fires, and in which files
+type RuleTally = { messageCounts: Map<string, number>; fileCounts: Map<string, number> };
+
+// Each rule's analysis and prompt, from one pass over all findings; three report sections read them
+function analyzeRules(groups: readonly FindingGroup[], byFile: readonly FileFindings[]): AnalyzedRule[] {
+  const tallies = new Map<string, RuleTally>();
   for (const ff of byFile) {
-    let fileRuleCount = 0;
     for (const f of ff.findings) {
-      if (f.rule !== ruleId) continue;
-      fileRuleCount++;
+      let tally = tallies.get(f.rule);
+      if (!tally) tallies.set(f.rule, (tally = { messageCounts: new Map(), fileCounts: new Map() }));
       const pattern = ((f.message.split(" — ")[0] ?? "").split(" → ")[0] ?? "").trim();
-      messageCounts.set(pattern, (messageCounts.get(pattern) ?? 0) + 1);
+      tally.messageCounts.set(pattern, (tally.messageCounts.get(pattern) ?? 0) + 1);
+      tally.fileCounts.set(ff.file, (tally.fileCounts.get(ff.file) ?? 0) + 1);
     }
-    if (fileRuleCount > 0) fileCounts.set(ff.file, fileRuleCount);
   }
+  return groups.map((group) => {
+    const analysis = analyzeRule(group, tallies.get(group.ruleId) ?? { messageCounts: new Map(), fileCounts: new Map() });
+    return { group, analysis, prompt: buildRichPrompt(analysis) };
+  });
+}
+
+function analyzeRule(
+  { ruleId, category, description, count }: FindingGroup,
+  { messageCounts, fileCounts }: RuleTally,
+): RuleAnalysis {
   const subChecks = [...messageCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([pattern, ct]) => ({ pattern, count: ct }));
@@ -525,7 +477,7 @@ function analyzeRule(
     .slice(0, 8)
     .map(([path, ct]) => ({
       path,
-      shortName: path.split("/").pop() ?? path,
+      shortName: basename(path),
       count: ct,
     }));
   return {
@@ -584,11 +536,11 @@ html,body{background:var(--bg);color:var(--text);font-family:ui-monospace,SFMono
 body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.03) 2px,rgba(0,0,0,0.03) 4px)}
 .shell{display:flex;flex-direction:column;height:100vh}
 .header{padding:12px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:16px;background:var(--surface)}
-.header h1{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;color:var(--green);letter-spacing:2px;text-transform:uppercase}
+.header h1{font-size:15px;color:var(--green);letter-spacing:2px;text-transform:uppercase}
 .header .meta{margin-left:auto;color:var(--dim);font-size:11px}
 .header .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;background:var(--green);box-shadow:0 0 12px rgba(34,197,94,0.3)}
 .tabs{display:flex;border-bottom:1px solid var(--border);background:var(--surface);padding:0 24px}
-.tab{padding:9px 18px;cursor:pointer;color:var(--dim);font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:1px;border-bottom:2px solid transparent;transition:all .15s}
+.tab{padding:9px 18px;cursor:pointer;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:1px;border-bottom:2px solid transparent;transition:all .15s}
 .tab:hover{color:var(--text)}.tab.active{color:var(--green);border-bottom-color:var(--green)}
 .tab .badge{display:inline-block;background:var(--surface2);border:1px solid var(--border);border-radius:3px;padding:1px 6px;font-size:10px;margin-left:4px;color:var(--dim)}
 .tab.active .badge{border-color:var(--green);color:var(--green)}
@@ -625,7 +577,7 @@ th{text-align:left;padding:6px 10px;font-size:9px;text-transform:uppercase;lette
 td{padding:6px 10px;border-bottom:1px solid var(--border);font-size:11px}
 tr:hover td{background:rgba(255,255,255,0.02)}
 tfoot td{font-weight:700;color:var(--bright);border-top:2px solid var(--border);border-bottom:none;padding:8px 10px}
-.section-title{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--bright);text-transform:uppercase;letter-spacing:2px;margin:16px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.section-title{font-size:11px;color:var(--bright);text-transform:uppercase;letter-spacing:2px;margin:16px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
 .sev{display:inline-block;padding:2px 6px;border-radius:2px;font-size:9px;text-transform:uppercase;letter-spacing:1px;font-weight:700}
 .sev-c{background:rgba(239,68,68,0.15);color:var(--red);border:1px solid rgba(239,68,68,0.3)}
 .sev-h{background:rgba(245,158,11,0.15);color:var(--amber);border:1px solid rgba(245,158,11,0.3)}
@@ -651,10 +603,8 @@ tfoot td{font-weight:700;color:var(--bright);border-top:2px solid var(--border);
 .prompt-block{background:var(--bg);border:1px solid var(--border);border-left:3px solid var(--green);border-radius:0 4px 4px 0;padding:10px 14px;margin:8px 0;font-size:10px;color:var(--dim);white-space:pre-wrap;position:relative;line-height:1.6}
 .prompt-block .copy-btn{position:absolute;top:6px;right:6px;background:var(--surface2);border:1px solid var(--border);color:var(--dim);padding:3px 8px;border-radius:2px;font-family:inherit;font-size:9px;cursor:pointer;text-transform:uppercase;letter-spacing:1px}
 .prompt-block .copy-btn:hover{border-color:var(--green);color:var(--green)}
-.ist{color:var(--red);background:rgba(239,68,68,0.08);padding:2px 6px;border-radius:2px;font-size:11px}
-.soll{color:var(--green);background:rgba(34,197,94,0.08);padding:2px 6px;border-radius:2px;font-size:11px}
 .prompt-section{margin-bottom:16px}
-.prompt-section h3{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--bright);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
+.prompt-section h3{font-size:11px;color:var(--bright);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
 @media(max-width:900px){.card-row{grid-template-columns:repeat(2,1fr)}.two-col{grid-template-columns:1fr}.sub-stats{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>

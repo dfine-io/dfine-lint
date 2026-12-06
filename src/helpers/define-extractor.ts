@@ -7,11 +7,7 @@ type DefineExtractorOptions<T> = {
   dashboard?: DashboardAdapter<T>;
 };
 
+// The type parameter ties extract's items to the dashboard; the definition erases both to unknown
 export function defineExtractor<T>(opts: DefineExtractorOptions<T>): ExtractorDefinition {
-  return {
-    id: opts.id,
-    name: opts.name,
-    extract: opts.extract,
-    dashboard: opts.dashboard,
-  };
+  return opts;
 }

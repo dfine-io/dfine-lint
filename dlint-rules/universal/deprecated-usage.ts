@@ -48,7 +48,7 @@ export default defineRule({
       });
     }
 
-    function check(node: ts.Identifier, name: string): void {
+    function reportIfDeprecated(node: ts.Identifier, name: string): void {
       const note = deprecationNote(node);
       // The deprecation test hits a per-symbol cache; the ancestor walk only runs for a deprecated hit
       if (note !== null && !isInOwnDeclaration(node)) reportDeprecated(node, name, note);
@@ -70,7 +70,7 @@ export default defineRule({
       }
       if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) {
         if (ts.isCallExpression(node.parent) && node.parent.expression === node) return;
-        check(node.name, node.name.text);
+        reportIfDeprecated(node.name, node.name.text);
       }
       if (
         ts.isIdentifier(node) &&
@@ -83,7 +83,7 @@ export default defineRule({
         !ts.isImportSpecifier(node.parent) &&
         !ts.isParameter(node.parent)
       ) {
-        check(node, node.text);
+        reportIfDeprecated(node, node.text);
       }
     });
   },

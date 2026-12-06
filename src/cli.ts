@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
-import { resolve, join, dirname } from "node:path";
+import { resolve, join, dirname, basename } from "node:path";
 import { lint } from "./core/engine.js";
 import { loadConfig, loadExtractors, loadRules } from "./config/loader.js";
 import { formatTable } from "./formatters/table.js";
@@ -285,7 +285,7 @@ if (opts.format === "html") {
   const yy = String(now.getFullYear()).slice(2);
   const hh = String(now.getHours()).padStart(2, "0");
   const min = String(now.getMinutes()).padStart(2, "0");
-  const projectName = opts.path.split("/").pop() ?? "dlint";
+  const projectName = basename(opts.path) || "dlint";
   const baseName = `${dd}${mm}${yy}_${hh}h${min}_${projectName}_dlint-report`;
   const reportDir = join(opts.path, ".dlint", "report");
   mkdirSync(reportDir, { recursive: true });
