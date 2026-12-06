@@ -3,12 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { resolve, join, dirname } from "node:path";
-import { lint } from "./core/engine.js";
-import { loadConfig, loadExtractors, loadRules } from "./config/loader.js";
 import { formatTable } from "./formatters/table.js";
 import { formatJson } from "./formatters/json.js";
 import { formatCompact } from "./formatters/compact.js";
-import { OUTPUT_FORMATS } from "./core/constants.js";
 import type { CliOptions, LintResult } from "./types.js";
 
 // Any uncaught error (a malformed tsconfig surfaced by program creation, a rule that throws, etc.)
@@ -125,6 +122,13 @@ if (
   printUsage();
   process.exit(0);
 }
+
+// These modules load typescript, so init and --help above answer without it
+const [{ lint }, { loadConfig, loadExtractors, loadRules }, { OUTPUT_FORMATS }] = await Promise.all([
+  import("./core/engine.js"),
+  import("./config/loader.js"),
+  import("./core/constants.js"),
+]);
 
 // Collect all non-flag args after a --flag until the next --flag
 function collectValues(argv: readonly string[], flag: string): string[] {

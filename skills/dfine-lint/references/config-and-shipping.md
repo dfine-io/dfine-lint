@@ -30,7 +30,7 @@ export default {
   referencesDir: ".dlint/references",
   extractorsDir: ".dlint/extractors", // extractor definitions for --extract
   baseBranch: "origin/main", // what --branch diffs against (default)
-  tags: ["db.select", "^audit.*$"], // calls --extract tags; a plain string matches exactly, ^...$ is a regex
+  tags: ["db.select", "^audit.*$"], // calls --extract tags; a plain string matches exactly, one starting with ^ or ending with $ is a regex, and a regex that repeats a group like (a+)* matches nothing
   directive: "use server", // only functions in files with this directive are tagged
   groups: [{ id: "opinionated", severity: "error" }],
   ruleOptions: {

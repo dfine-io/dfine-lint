@@ -18,7 +18,8 @@ function collectCallNames(body: ts.Node): Set<string> {
   return names;
 }
 
-// Each config regex tag compiled once per run; null when the nested-quantifier screen rejects it or it does not compile
+// Each config regex tag compiled once per run; null when it does not compile or repeats a group,
+// since exponential backtracking needs a repeated group: (a*)*, (a|a)*, (\w+)+
 const tagRegexes = new Map<string, RegExp | null>();
 
 function matchTags(callNames: Set<string>, tags: readonly string[]): string[] {
@@ -31,7 +32,7 @@ function matchTags(callNames: Set<string>, tags: readonly string[]): string[] {
     let regex = tagRegexes.get(tag);
     if (regex === undefined) {
       regex = null;
-      if (!/[+*]{2,}|(\([^)]*\+\)[*+])/.test(tag)) {
+      if (!/\)[*+{]/.test(tag)) {
         try {
           regex = new RegExp(tag);
         } catch {

@@ -376,10 +376,9 @@ function renderFixAllPrompt(data: ReportData, analyzed: readonly AnalyzedRule[])
     lines.push(`  - ${g.ruleId} (${g.count}) [${g.category}]${subSummary}`);
   }
   lines.push("");
-  lines.push(
-    `Top files by finding count (${Math.min(fileCount, 10)} of ${fileCount}):`,
-  );
-  for (const f of data.findingsByFile.slice(0, 10)) {
+  const topFiles = data.findingsByFile.slice(0, 10);
+  lines.push(`Top files by finding count (${topFiles.length} of ${fileCount}):`);
+  for (const f of topFiles) {
     lines.push(`  - ${basename(f.file)} (${f.findings.length})`);
   }
   lines.push("");
@@ -474,16 +473,13 @@ function analyzeRule({ messageCounts, fileCounts }: RuleTally): RuleAnalysis {
 }
 
 function buildRichPrompt(group: FindingGroup, analysis: RuleAnalysis): string {
+  const shownSubChecks = analysis.subChecks.slice(0, 8);
+  const hiddenSubChecks = analysis.subChecks.length - shownSubChecks.length;
   const subCheckBreakdown =
     analysis.subChecks.length > 1
       ? "Violation breakdown:\n" +
-        analysis.subChecks
-          .slice(0, 8)
-          .map((sc) => `  - ${sc.pattern} (${sc.count})`)
-          .join("\n") +
-        (analysis.subChecks.length > 8
-          ? `\n  - ... +${analysis.subChecks.length - 8} more patterns`
-          : "") +
+        shownSubChecks.map((sc) => `  - ${sc.pattern} (${sc.count})`).join("\n") +
+        (hiddenSubChecks > 0 ? `\n  - ... +${hiddenSubChecks} more patterns` : "") +
         "\n"
       : "";
   const topFilesStr = analysis.topFiles
