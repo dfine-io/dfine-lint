@@ -206,7 +206,6 @@ function renderRuleGroups(
   return analyzed
     .map(({ group: rule, analysis, prompt }) => {
       const routeMap = ruleFileMap.get(rule.ruleId);
-      const totalFiles = analysis.fileCount;
       let routeHtml = "";
       if (routeMap) {
         for (const [route, fileMap] of [...routeMap.entries()].sort(
@@ -241,7 +240,7 @@ function renderRuleGroups(
         `<div class="rule-group" data-category="${esc(rule.category)}">` +
         `<div class="rule-header" onclick="toggleRule(this)"><span class="arrow">▶</span>` +
         `<span class="name">${esc(rule.ruleId)}</span>` +
-        `<span class="count">${rule.count} findings · ${totalFiles} files</span>${warnBadge}` +
+        `<span class="count">${rule.count} findings · ${analysis.fileCount} files</span>${warnBadge}` +
         `<span class="cat cat-${esc(rule.category)}">${esc(rule.category)}</span></div>` +
         `<div class="rule-body">${routeHtml}` +
         `<div class="prompt-block"><button class="copy-btn" onclick="copyPrompt(this)">Copy</button>${esc(prompt)}</div>` +
@@ -437,13 +436,13 @@ type RuleAnalysis = {
   count: number;
   fileCount: number;
   subChecks: SubCheckCount[];
-  topFiles: FileCount[];
+  topFiles: FileFindingCount[];
 };
 
 // How often one message pattern of a rule occurs
 type SubCheckCount = { pattern: string; count: number };
 // How many findings of a rule one file holds
-type FileCount = { path: string; shortName: string; count: number };
+type FileFindingCount = { path: string; shortName: string; count: number };
 
 type AnalyzedRule = { group: FindingGroup; analysis: RuleAnalysis; prompt: string };
 // Per rule: how often each message pattern fires, and in which files

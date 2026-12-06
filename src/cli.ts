@@ -153,7 +153,7 @@ const { values } = (() => {
       args: process.argv.slice(2),
       allowPositionals: true,
       options: {
-        path: { type: "string", default: process.cwd() },
+        path: { type: "string" },
         rules: { type: "string", multiple: true, default: [] },
         files: { type: "string", multiple: true, default: [] },
         config: { type: "string" },
@@ -178,14 +178,12 @@ const { values } = (() => {
 })();
 
 // --config <file>: paths (rulesDir, tsconfig) resolve relative to the config's directory, not the
-// cwd — so the same config runs from anywhere. Explicit --path still wins as the resolution base.
-const pathExplicit = process.argv.includes("--path");
+// cwd — so the same config runs from anywhere. --path, as `--path x` or `--path=x`, still wins as the base.
 const configFile = values.config ? resolve(values.config) : undefined;
 
-let resolvedPath: string;
-if (pathExplicit) resolvedPath = resolve(values.path);
+let resolvedPath = process.cwd();
+if (values.path !== undefined) resolvedPath = resolve(values.path);
 else if (configFile) resolvedPath = dirname(configFile);
-else resolvedPath = resolve(process.cwd());
 
 const isOutputFormat = (value: string): value is CliOptions["format"] => OUTPUT_FORMATS.some((f) => f === value);
 const format = values.format;
@@ -279,13 +277,7 @@ if (opts.format === "html") {
   // An extractor whose items no report section reads is not run
   const extractResult = extract(opts, extractors.filter(reportReadsExtractor), config);
   const lintResult = lint(opts, rules, config, severity);
-  const { html, data } = formatHtml(
-    lintResult,
-    extractResult,
-    rules,
-    opts,
-    extractors,
-  );
+  const { html, data } = formatHtml(lintResult, extractResult, rules, opts.path, extractors);
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");

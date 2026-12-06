@@ -95,7 +95,7 @@ export default defineRule({
 
 | Helper | Does |
 | --- | --- |
-| `resolveCallee(call, checker)` | `ResolvedCallee \| undefined` - what a call, `new` or tagged template invokes, through aliases and member access, cached per node; a callee spelled other than a name or `a.b`, such as `(f)()` or `a["b"]()`, resolves to `undefined`: `symbol`, declared `name` (a default export reads its declaration's name), `lib`, `packageName` (also via `declare module`), `moduleName` (an ambient module such as `"fs"`, `node:` dropped), `global` (a top-level global of the lib or a package; members and project code are not) |
+| `resolveCallee(call, checker)` | `ResolvedCallee \| undefined` - what a call, `new` or tagged template invokes, through aliases and member access, cached per node: `symbol`, declared `name` (a default export reads its declaration's name), `lib`, `packageName` (also via `declare module`), `moduleName` (an ambient module such as `"fs"`, `node:` dropped), `global` (a top-level global of the lib or a package; members and project code are not); a callee spelled other than a name or `a.b`, such as `(f)()` or `a["b"]()`, gets `undefined` |
 | `resolveSymbol(checker, symbol)` | follow aliases to the original declaration |
 | `isFromPackage(identifier, checker, "react")` | the symbol resolves into that npm package or its ambient module - a project folder `react/` does not |
 | `isLibDeclaration(symbol)` | a declaration sits in TypeScript's own `lib.*.d.ts` (e.g. global `RegExp`, `Error`) - a project file of that name does not |

@@ -59,6 +59,19 @@ export type FunctionTag = {
   callsExports: readonly string[];
 };
 
+export type ComplexityMetrics = {
+  functionName: string;
+  filePath: string;
+  lineStart: number;
+  lineCount: number;
+  cyclomaticComplexity: number;
+  cognitiveComplexity: number;
+  maxNestingDepth: number;
+  parameterCount: number;
+  helperFunctionCount: number;
+  branchCount: number;
+};
+
 // One extractor's items over all files, and how many there are
 type ExtractorOutput = { items: readonly unknown[]; count: number };
 

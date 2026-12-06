@@ -3,7 +3,7 @@ import { defineExtractor } from "../helpers/define-extractor.js";
 import { functionComplexity, isBranch } from "../helpers/function-complexity.js";
 import { getExportedFunctions } from "../core/program.js";
 import type { ExportedFunction } from "../core/program.js";
-import type { ComplexityMetrics } from "../types.js";
+import type { ComplexityMetrics } from "../extractor-types.js";
 
 function analyzeFunction(
   node: ExportedFunction["func"], sf: ts.SourceFile

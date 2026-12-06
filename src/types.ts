@@ -209,16 +209,3 @@ export type TypeDeclaration = {
   /** Return type string — only for kind: function */
   returnType?: string;
 };
-
-export type ComplexityMetrics = {
-  functionName: string;
-  filePath: string;
-  lineStart: number;
-  lineCount: number;
-  cyclomaticComplexity: number;
-  cognitiveComplexity: number;
-  maxNestingDepth: number;
-  parameterCount: number;
-  helperFunctionCount: number;
-  branchCount: number;
-};

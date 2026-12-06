@@ -2,6 +2,7 @@ import ts from "typescript";
 import { defineExtractor } from "../helpers/define-extractor.js";
 import { hasDirective, getExportedFunctions } from "../core/program.js";
 import { unwrapPromiseType } from "../helpers/ast.js";
+import { FUNCTION_TAGS_EXTRACTOR_ID } from "../core/constants.js";
 import type { FunctionTag } from "../extractor-types.js";
 
 function collectCallNames(body: ts.Node): Set<string> {
@@ -17,26 +18,36 @@ function collectCallNames(body: ts.Node): Set<string> {
   return names;
 }
 
+// Each config regex tag compiled once per run; null when the nested-quantifier screen rejects it or it does not compile
+const tagRegexes = new Map<string, RegExp | null>();
+
 function matchTags(callNames: Set<string>, tags: readonly string[]): string[] {
   const matched: string[] = [];
   for (const tag of tags) {
-    if (tag.startsWith("^") || tag.endsWith("$")) {
-      if (/[+*]{2,}|(\+\+|\*\*)|(\([^)]*\+\)[*+])/.test(tag)) continue;
-      try {
-        const regex = new RegExp(tag);
-        for (const name of callNames) {
-          if (regex.test(name)) { matched.push(tag); break; }
-        }
-      } catch { /* invalid regex — skip */ }
-    } else {
+    if (!tag.startsWith("^") && !tag.endsWith("$")) {
       if (callNames.has(tag)) matched.push(tag);
+      continue;
     }
+    let regex = tagRegexes.get(tag);
+    if (regex === undefined) {
+      regex = null;
+      if (!/[+*]{2,}|(\+\+|\*\*)|(\([^)]*\+\)[*+])/.test(tag)) {
+        try {
+          regex = new RegExp(tag);
+        } catch {
+          // An invalid regex tag matches nothing
+        }
+      }
+      tagRegexes.set(tag, regex);
+    }
+    const compiled = regex;
+    if (compiled && [...callNames].some((name) => compiled.test(name))) matched.push(tag);
   }
   return matched;
 }
 
 export default defineExtractor<FunctionTag>({
-  id: "function-tags",
+  id: FUNCTION_TAGS_EXTRACTOR_ID,
   name: "Function Tag Extractor",
   extract(ctx) {
     if (!ctx.directive || !hasDirective(ctx.sourceFile, ctx.directive)) return [];

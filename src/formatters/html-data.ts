@@ -1,7 +1,7 @@
 import type { LintResult, RuleDefinition, Severity } from "../types.js";
 import type { ExtractResult, ExtractorDefinition, DashboardAdapter, FunctionTag, GapSeverity } from "../extractor-types.js";
 import { basename } from "node:path";
-import { GAP_SEVERITIES } from "../core/constants.js";
+import { FUNCTION_TAGS_EXTRACTOR_ID, GAP_SEVERITIES } from "../core/constants.js";
 
 // === ReportData: typed bridge Node.js → Browser ===
 
@@ -86,12 +86,9 @@ function asDashboard(d: unknown): DashboardAdapter | undefined {
   return d;
 }
 
-// The extractor whose items feed the tag scores
-const TAG_EXTRACTOR = "function-tags";
-
 // The report reads an extractor's items through its dashboard, and the tag extractor's for the tag scores
 export function reportReadsExtractor(ext: ExtractorDefinition): boolean {
-  return asDashboard(ext.dashboard) !== undefined || ext.id === TAG_EXTRACTOR;
+  return asDashboard(ext.dashboard) !== undefined || ext.id === FUNCTION_TAGS_EXTRACTOR_ID;
 }
 
 // A gap's issue type: its issue text before the "—"
@@ -231,10 +228,9 @@ export function buildReportData(
   extract: ExtractResult,
   rules: readonly RuleDefinition[],
   projectPath: string,
-  extractors?: readonly ExtractorDefinition[],
+  extractors: readonly ExtractorDefinition[],
 ): ReportData {
-  // Extractor-based gap evaluation
-  const gaps = extractors ? evaluateGaps(extractors, extract) : [];
+  const gaps = evaluateGaps(extractors, extract);
 
   const totalFiles = lint.fileCount;
   const ruleById = new Map(rules.map((r) => [r.id, r]));
@@ -258,12 +254,12 @@ export function buildReportData(
     scores.push(scoreCard(label, totalFiles - catFiles.size, totalFiles, `Files without ${cat} errors`));
   }
   scores.push(scoreCard("Clean Files", cleanCount, totalFiles, "Files with zero errors"));
-  if (extractors) scores.push(...evaluateScores(extractors, extract));
+  scores.push(...evaluateScores(extractors, extract));
   // Items arrive as unknown[]; the tag scores read only each item's tags
   const hasTags = (item: unknown): item is Pick<FunctionTag, "tags"> =>
     typeof item === "object" && item !== null && "tags" in item &&
     Array.isArray(item.tags) && item.tags.every((tag: unknown) => typeof tag === "string");
-  const tagItems = (extract.extractors[TAG_EXTRACTOR]?.items ?? []).filter(hasTags);
+  const tagItems = (extract.extractors[FUNCTION_TAGS_EXTRACTOR_ID]?.items ?? []).filter(hasTags);
   if (tagItems.length > 0) {
     const allTags = [...new Set(tagItems.flatMap((a) => a.tags))];
     for (const tag of allTags) {
