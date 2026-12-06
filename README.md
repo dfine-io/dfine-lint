@@ -63,7 +63,7 @@ These constraints need types and cross-file information, so a text-based linter 
 <summary><strong>Type safety</strong>: imprecise types, unsafe casts, <code>any</code> leaks, dropped brands</summary>
 
 - `type-precision`: Nine checks that keep types specific and meaningful instead of vague.
-- `typescript`: Compiler-powered catches: missing null checks, hidden `any`, unsafe index access, shadowed names.
+- `typescript`: Compiler-powered catches: hidden `any`, unsafe index access, shadowed names.
 - `narrow-param-type`: Suggests narrower parameter types when a function uses only part of what it accepts.
 - `unnecessary-type-assertion`: Flags `as T` casts that change nothing because the type already matches.
 - `any-propagation`: Tracks `any` leaking through assignments and returns, eroding safety.

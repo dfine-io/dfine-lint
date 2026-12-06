@@ -1,5 +1,5 @@
-// typescript — catch-any, throw-string, double-assertion, inferrable, null-check,
-// non-null-assertion, empty-interface, explicit-any, unsafe-index (9 of 11 subchecks).
+// typescript — catch-any, throw-string, double-assertion, inferrable,
+// non-null-assertion, empty-interface, explicit-any, unsafe-index (8 of 10 subchecks).
 declare const maybe: { v: number } | null;
 declare const num: number;
 declare const u: unknown;
@@ -23,11 +23,6 @@ export function throwMapped(code: Uppercase<string>): never {
 export const doubleAssert = u as any as number; // EXPECT: typescript // EXPECT: typescript
 
 export const inferrable: number = num; // EXPECT: typescript
-
-export const nullAccess = maybe.v; // EXPECT: typescript
-// An optional chain guards its own links, never the access passed as its argument
-declare const sink: { take(n: number): void } | null;
-sink?.take(maybe.v); // EXPECT: typescript
 
 export const nonNull = maybe!.v; // EXPECT: typescript
 

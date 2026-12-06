@@ -2,17 +2,16 @@
 // no non-null assertions (!), and proper use of discriminated unions.
 // Type safety at boundaries prevents error propagation through the codebase.
 import ts from "typescript";
-import { defineRule, implicitAnyReturnName, isBuiltinCollection, isNullableType, isStringType } from "@dfine-io-gmbh/dlint";
+import { defineRule, implicitAnyReturnName, isBuiltinCollection, isStringType } from "@dfine-io-gmbh/dlint";
 
 export default defineRule({
   meta: {
     category: "quality",
-    description: "TypeChecker-powered: null-check, implicit-any, unsafe-index, shadowed-binding",
-    subChecks: 11,
+    description: "TypeChecker-powered: implicit-any, unsafe-index, shadowed-binding",
+    subChecks: 10,
   },
   check(ctx) {
     const offInferrable = ctx.isSubCheckDisabled("no-inferrable-types");
-    const offNullCheck = ctx.isSubCheckDisabled("null-check");
     const offUnsafeIndex = ctx.isSubCheckDisabled("unsafe-index");
     const offNonNull = ctx.isSubCheckDisabled("no-non-null-assertion");
     const offNoAny = ctx.isSubCheckDisabled("no-explicit-any");
@@ -47,18 +46,6 @@ export default defineRule({
         ) {
           const typeName = ctx.checker.typeToString(annotatedType);
           ctx.reportAt(node.type, `Type '${typeName}' is inferrable — remove annotation`, { action: "remove-inferrable-type", pattern: "Remove inferrable type annotation", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html", fix: { start: node.name.getEnd(), length: node.type.getEnd() - node.name.getEnd(), newText: "" } }, "no-inferrable-types");
-        }
-      }
-
-      // null-check: property access on nullable without guard (TypeChecker)
-      if (!offNullCheck && ts.isPropertyAccessExpression(node) && !ts.isOptionalChain(node)) {
-        if (
-          isNullableType(ctx.checker.getTypeAtLocation(node.expression)) &&
-          // Skip: inside if-guard or ternary already handles this
-          !ts.isIfStatement(node.parent) &&
-          !ts.isConditionalExpression(node.parent)
-        ) {
-          ctx.reportAt(node, `Add null check for '${node.expression.getText(ctx.sourceFile).slice(0, 20)}' -- property access on nullable type`, { action: "add-null-guard", pattern: "Use expr?.property or add null guard", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html" }, "null-check");
         }
       }
 
