@@ -21,6 +21,23 @@ function isParameterSource(decl: ts.Declaration): boolean {
   return ts.isParameter(ts.isBindingElement(decl) ? ts.walkUpBindingElementsAndPatterns(decl) : decl);
 }
 
+// What a call is handed: its method's receiver, its arguments, and the elements of an array literal argument
+function callInputs(call: ts.CallExpression | ts.NewExpression): readonly ts.Expression[] {
+  const receiver = ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) ? [call.expression.expression] : [];
+  return [...receiver, ...(call.arguments ?? [])].flatMap((input) => (ts.isArrayLiteralExpression(input) ? [...input.elements] : [input]));
+}
+
+// The TS lib call an inline callback is handed to, when decl is that callback's parameter or a name destructured
+// from one: items.map((item) => ...) runs the callback on what items holds, while a project or package call stays unknown
+function libCallOfCallback(decl: ts.Declaration, checker: ts.TypeChecker): ts.CallExpression | ts.NewExpression | undefined {
+  const param = ts.isBindingElement(decl) ? ts.walkUpBindingElementsAndPatterns(decl) : decl;
+  if (!ts.isParameter(param) || (!ts.isArrowFunction(param.parent) && !ts.isFunctionExpression(param.parent))) return undefined;
+  const fn = param.parent;
+  const call = fn.parent;
+  if ((!ts.isCallExpression(call) && !ts.isNewExpression(call)) || !call.arguments?.some((arg) => arg === fn)) return undefined;
+  return resolveCallee(call, checker)?.lib ? call : undefined;
+}
+
 /** True when an expression carries a function parameter's value: the parameter itself or a name destructured
  *  from it, a local variable it initializes, a property or element of either, a template or `+` that includes one,
  *  either branch of `?:`, `??` or `||`, or any of these behind parentheses, `as`, `<T>`, `satisfies`, `!` or
@@ -29,6 +46,8 @@ function isParameterSource(decl: ts.Declaration): boolean {
  *  argument, or a method's receiver, such as `String(x)`, `new URL(x)`, `x.trim()`, `[x].join()` or
  *  `path.join(dir, x)`; inside a template or `+` any call ends the trace, through a local too. Every other call
  *  ends it, `path.basename`, a project function or a package, and a variable's later assignments are never read.
+ *  The parameter of an inline callback handed to a TS lib call carries what that call is handed, so `item` in
+ *  `items.map((item) => ...)` carries what `items` does; a project or package callback's parameter stays input.
  *  Answered once per node. */
 export function tracesToParameter(node: ts.Node, checker: ts.TypeChecker): boolean {
   return taintCache(checker, node, () => tracesToSource(node, checker, isParameterSource));
@@ -54,6 +73,10 @@ function carriesSource(
   if (ts.isIdentifier(node)) {
     const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
     if (!decl) return false;
+    // A lib call's callback parameter carries what the call is handed, never input of its own; it gets that value
+    // whole, even where a template or `+` reads the parameter
+    const libCall = libCallOfCallback(decl, checker);
+    if (libCall) return callInputs(libCall).some((input) => carries(input, "whole"));
     if (isSource(decl)) return true;
     // A destructured name answers for what its pattern unpacks: const { url } = opts
     const root = ts.isBindingElement(decl) ? ts.walkUpBindingElementsAndPatterns(decl) : decl;
@@ -85,10 +108,7 @@ function carriesSource(
   // A lib or Node path/url conversion of the whole value keeps it input, through an argument, an array literal's
   // element or a method's receiver; the input is traced first, so the callee is resolved only for a call that takes one
   if (mode === "whole" && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
-    const receiver = ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) ? [node.expression.expression] : [];
-    const carriesInput = (input: ts.Expression): boolean =>
-      ts.isArrayLiteralExpression(input) ? input.elements.some((element) => carries(element, "whole")) : carries(input, "whole");
-    if (![...receiver, ...(node.arguments ?? [])].some(carriesInput)) return false;
+    if (!callInputs(node).some((input) => carries(input, "whole"))) return false;
     const callee = resolveCallee(node, checker);
     return !!callee && (callee.lib || isNodePassThrough(callee));
   }

@@ -134,6 +134,28 @@ export async function freeParse(input: Nested) {
   return result.success ? result.data : null;
 }
 
+// NEGATIVE: the check three project-helper calls deep still validates the action's input
+async function checkInput(input: Nested) {
+  return Schema.safeParse(input).success;
+}
+async function stepTwo(input: Nested) {
+  return checkInput(input);
+}
+async function stepOne(input: Nested) {
+  return stepTwo(input);
+}
+export async function deepChecked(input: Nested) {
+  return stepOne(input);
+}
+
+// POSITIVE: a fourth helper level is past the limit, so the check there is not seen
+async function stepZero(input: Nested) {
+  return stepOne(input);
+}
+export async function tooDeepChecked(input: Nested) { // EXPECT: input-validation
+  return stepZero(input);
+}
+
 // POSITIVE: a nameless default export is a Server Action as well
 export default async function (input: Nested) { // EXPECT: input-validation
   return input;

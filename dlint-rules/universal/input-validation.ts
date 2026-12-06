@@ -13,6 +13,8 @@ import {
 
 // The checks that report a failure instead of throwing; validate() and validateAsync() exist from zod 4.5
 const SAFE_PARSE_NAMES = new Set(["safeParse", "safeParseAsync", "validate", "validateAsync"]);
+// How many project-helper calls deep an action may hand its input before the check runs
+const MAX_HELPER_DEPTH = 3;
 
 // Every primitive kind, template literals (`user-${string}`) and enums included
 const PRIMITIVE_FLAGS =
@@ -110,15 +112,27 @@ function isZodSafeParseOfParam(node: ts.Node, checker: ts.TypeChecker): boolean 
   return input !== undefined && readsParameter(input, checker);
 }
 
-// The body runs one of those zod checks, itself or one call deep in a project helper
-function bodyHasSafeParse(body: ts.Node, checker: ts.TypeChecker, delegate = true): boolean {
-  // forEachChild stops at the first true
-  const visit = (node: ts.Node): boolean => {
-    const helper = delegate && ts.isCallExpression(node) ? resolveCallBody(checker, node) : null;
-    if (isZodSafeParseOfParam(node, checker) || (helper !== null && bodyHasSafeParse(helper, checker, false))) return true;
-    return ts.forEachChild(node, visit) ?? false;
-  };
-  return visit(body);
+// The body runs one of those zod checks, itself or up to MAX_HELPER_DEPTH calls deep in project helpers; one level
+// at a time, so each helper body is read once per action, at the shallowest depth it is called from
+function bodyHasSafeParse(body: ts.ConciseBody, checker: ts.TypeChecker): boolean {
+  const seen = new Set<ts.Node>([body]);
+  let level: ts.Node[] = [body];
+  for (let depth = 0; level.length > 0; depth++) {
+    const next: ts.Node[] = [];
+    // forEachChild stops at the first true
+    const visit = (node: ts.Node): boolean => {
+      if (isZodSafeParseOfParam(node, checker)) return true;
+      const helper = depth < MAX_HELPER_DEPTH && ts.isCallExpression(node) ? resolveCallBody(checker, node) : null;
+      if (helper !== null && !seen.has(helper)) {
+        seen.add(helper);
+        next.push(helper);
+      }
+      return ts.forEachChild(node, visit) ?? false;
+    };
+    if (level.some(visit)) return true;
+    level = next;
+  }
+  return false;
 }
 
 export default defineRule({

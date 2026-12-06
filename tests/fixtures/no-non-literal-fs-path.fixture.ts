@@ -1,7 +1,8 @@
 // no-non-literal-fs-path — fs path API with a parameter-derived path is a traversal surface.
 import * as fs from "node:fs";
 import { readFileSync } from "fs";
-import { readFile as readFileP } from "fs/promises";
+import { mkdtemp, readFile as readFileP } from "fs/promises";
+import { tmpdir } from "node:os";
 import { writeFileSync as wfs } from "fs";
 import { readFileSync as readNodeFs } from "node:fs";
 import * as nodePath from "node:path";
@@ -63,4 +64,30 @@ export function readBase(name: string) {
 const localFs = { readFileSync: (p: string) => p };
 export function readLocal(p: string) {
   return localFs.readFileSync(p);
+}
+
+// NEGATIVE: a lib call's callback parameter carries what the call is handed, here paths the function builds itself
+export async function readFrames() {
+  const dir = await mkdtemp(nodePath.join(tmpdir(), "frames-"));
+  const framePaths = [nodePath.join(dir, "a.png"), nodePath.join(dir, "b.png")];
+  return Promise.all(framePaths.map((path) => readFileP(path)));
+}
+
+// NEGATIVE: an index Array.from hands its callback is no input either
+export async function readNumbered(count: number) {
+  const dir = await mkdtemp(nodePath.join(tmpdir(), "frames-"));
+  return Promise.all(Array.from({ length: count }, (_, i) => readFileP(nodePath.join(dir, `frame-${i + 1}.png`))));
+}
+
+// POSITIVE: mapping over a parameter hands its elements on
+export function readAll(paths: string[]) {
+  return paths.map((p) => readFileSync(`/data/${p}`)); // EXPECT: no-non-literal-fs-path
+}
+
+// POSITIVE: a project function may hand its callback anything, so the callback's parameter stays input
+function eachRequested(handle: (name: string) => void) {
+  handle("report.txt");
+}
+export function readEach() {
+  eachRequested((name) => readFileSync(name)); // EXPECT: no-non-literal-fs-path
 }
