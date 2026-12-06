@@ -1,5 +1,6 @@
 // Blocks a throwing Zod parse of Next.js page params: invalid URL input must reach notFound(), not a 500.
-// Zod and Promise.all resolve through resolveCallee; the params origin follows symbols transitively.
+// Zod and lib calls resolve through resolveCallee; the params origin follows symbols transitively and
+// passes through a lib call or new that takes it, like Promise.all([params]) or Number(params.id).
 import ts from "typescript";
 import { defineRule, resolveCallee } from "@dfine-io-gmbh/dlint";
 
@@ -78,19 +79,14 @@ function expressionOriginatesFromParams(
   visited: Set<ts.Symbol>,
 ): boolean {
   const unwrapped = unwrapExpression(expr);
-  // Promise.all([params, searchParams]) -> any element from paramSymbols counts
-  if (ts.isCallExpression(unwrapped)) {
-    const callee = resolveCallee(unwrapped, checker);
-    if (callee?.lib && callee.name === "all") {
-      for (const callArg of unwrapped.arguments) {
-        if (ts.isArrayLiteralExpression(callArg)) {
-          for (const element of callArg.elements) {
-            if (expressionOriginatesFromParams(element, checker, paramSymbols, visited)) return true;
-          }
-        }
-      }
-    }
-    return false;
+  // A TS lib call or new passes a page param on: Promise.all([params, searchParams]), Number(params.id);
+  // the arguments are checked first, so the callee is resolved only when one carries a param
+  if (ts.isCallExpression(unwrapped) || ts.isNewExpression(unwrapped)) {
+    const carriesParam = (arg: ts.Expression): boolean =>
+      ts.isArrayLiteralExpression(arg)
+        ? arg.elements.some((element) => expressionOriginatesFromParams(element, checker, paramSymbols, visited))
+        : expressionOriginatesFromParams(arg, checker, paramSymbols, visited);
+    return (unwrapped.arguments ?? []).some(carriesParam) && !!resolveCallee(unwrapped, checker)?.lib;
   }
   if (!ts.isIdentifier(unwrapped)) return false;
   const sym = checker.getSymbolAtLocation(unwrapped);

@@ -11,7 +11,9 @@ export default function Page({ params }: { params: { id: string } }) {
   const viaFunction = z.parse(IdSchema, params.id); // EXPECT: no-page-params-unsafe-parse
   const viaLookalike = lookalike.parse(params.id); // NEGATIVE: no zod schema
   const checked = IdSchema.parse(params.id satisfies string); // EXPECT: no-page-params-unsafe-parse
+  const converted = IdSchema.parse(String(params.id)); // EXPECT: no-page-params-unsafe-parse
   void pending;
   void checked;
+  void converted;
   return id + fixed + viaFunction + viaLookalike;
 }
