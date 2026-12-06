@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { writeFileSync as wfs } from "fs";
 import { readFileSync as readNodeFs } from "node:fs";
 import * as nodePath from "node:path";
+import { z } from "zod";
 
 // POSITIVE: namespace import, path directly from a parameter
 export function load(name: string) {
@@ -91,3 +92,6 @@ function eachRequested(handle: (name: string) => void) {
 export function readEach() {
   eachRequested((name) => readFileSync(name)); // EXPECT: no-non-literal-fs-path
 }
+
+// POSITIVE: so may a package, here zod handing its transform the parsed value
+export const fileContent = z.string().transform((p) => readFileSync(p)); // EXPECT: no-non-literal-fs-path
