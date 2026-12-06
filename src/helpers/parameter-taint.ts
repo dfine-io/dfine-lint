@@ -5,11 +5,12 @@ import { createNodeCache } from "./node-cache.js";
 const taintCache = createNodeCache<ts.TypeChecker, ts.Node, boolean>();
 
 /** True when an expression carries a function parameter's value: the parameter itself or a name destructured
- *  from it, a local const it initializes, a property or element of either, a template or `+` that includes one,
+ *  from it, a local variable it initializes, a property or element of either, a template or `+` that includes one,
  *  either branch of `?:`, `??` or `||`, or any of these behind parentheses, `as`, `<T>`, `satisfies`, `!` or
  *  `await`. A TS lib call or `new` that converts the whole value passes it on through an argument or a method's
  *  receiver, such as `String(x)`, `new URL(x)` or `x.trim()`; inside a template or `+` any call ends the trace,
- *  through a local const too. A project function or a reassigned variable ends it. Answered once per node. */
+ *  through a local too. A project function ends it, and a variable's later assignments are never read. Answered
+ *  once per node. */
 export function tracesToParameter(node: ts.Node, checker: ts.TypeChecker): boolean {
   return taintCache(checker, node, () => carriesParameter(node, checker, {}, "whole")) ?? false;
 }

@@ -183,12 +183,12 @@ const pathExplicit = process.argv.includes("--path");
 const configFile = values.config ? resolve(values.config) : undefined;
 
 let resolvedPath: string;
-if (pathExplicit) resolvedPath = resolve(values.path ?? process.cwd());
+if (pathExplicit) resolvedPath = resolve(values.path);
 else if (configFile) resolvedPath = dirname(configFile);
 else resolvedPath = resolve(process.cwd());
 
 const isOutputFormat = (value: string): value is CliOptions["format"] => OUTPUT_FORMATS.some((f) => f === value);
-const format = values.format ?? "json";
+const format = values.format;
 if (!isOutputFormat(format)) {
   console.error(`Error: Invalid format "${format}".\nUsage: --format <${OUTPUT_FORMATS.join("|")}>`);
   process.exit(2);
@@ -197,19 +197,19 @@ if (!isOutputFormat(format)) {
 const opts = {
   path: resolvedPath,
   configPath: configFile,
-  rules: rulesArg.length > 0 ? rulesArg : (values.rules ?? []),
-  files: filesArg.length > 0 ? filesArg : (values.files ?? []),
-  changed: values.changed ?? false,
-  commit: values.commit ?? false,
-  branch: values.branch ?? false,
+  rules: rulesArg.length > 0 ? rulesArg : values.rules,
+  files: filesArg.length > 0 ? filesArg : values.files,
+  changed: values.changed,
+  commit: values.commit,
+  branch: values.branch,
   format,
-  noError: values["no-error"] ?? false,
-  benchmark: values.benchmark ?? false,
-  fileThreshold: Number(values["file-threshold"] ?? 300),
-  fix: values.fix ?? false,
-  dryRun: values["dry-run"] ?? false,
-  extract: values.extract ?? false,
-  listRules: values["list-rules"] ?? false,
+  noError: values["no-error"],
+  benchmark: values.benchmark,
+  fileThreshold: Number(values["file-threshold"]),
+  fix: values.fix,
+  dryRun: values["dry-run"],
+  extract: values.extract,
+  listRules: values["list-rules"],
 } satisfies CliOptions;
 
 const { config, rules, skippedRules, disabledRules, severity } = await (async () => {
@@ -254,6 +254,11 @@ if (opts.rules.length > 0) {
   if (off.length > 0 || unknown.length > 0) process.exit(2);
 }
 
+// A run fails on an error finding, unless --no-error
+function failsRun(result: LintResult): boolean {
+  return !opts.noError && result.errorCount > 0;
+}
+
 // --benchmark outside json: total, phases and every rule on stderr, so stdout stays the report
 function writeTimings(result: LintResult): void {
   const t = result.timings;
@@ -265,12 +270,14 @@ function writeTimings(result: LintResult): void {
 
 if (opts.format === "html") {
   if (opts.fix) throw new Error("--fix cannot be combined with --format html: run --fix first, then render the report");
-  const [extractors, { extract }, { formatHtml }] = await Promise.all([
+  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor }] = await Promise.all([
     loadExtractors(opts.path, config),
     import("./core/extractor.js"),
     import("./formatters/html.js"),
+    import("./formatters/html-data.js"),
   ]);
-  const extractResult = extract(opts, extractors, config);
+  // An extractor whose items no report section reads is not run
+  const extractResult = extract(opts, extractors.filter(reportReadsExtractor), config);
   const lintResult = lint(opts, rules, config, severity);
   const { html, data } = formatHtml(
     lintResult,
@@ -296,7 +303,7 @@ if (opts.format === "html") {
   );
   writeTimings(lintResult);
   await writeStdout(`dlint: report generated → .dlint/report/${baseName}.html\n`);
-  process.exit(!opts.noError && lintResult.errorCount > 0 ? 1 : 0);
+  process.exit(failsRun(lintResult) ? 1 : 0);
 }
 
 if (opts.extract) {
@@ -361,4 +368,4 @@ if (
 }
 
 // An exit code instead of process.exit, so a pipe still receives the whole report
-if (!opts.noError && result.errorCount > 0) process.exitCode = 1;
+if (failsRun(result)) process.exitCode = 1;

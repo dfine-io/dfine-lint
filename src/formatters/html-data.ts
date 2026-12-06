@@ -86,6 +86,19 @@ function asDashboard(d: unknown): DashboardAdapter | undefined {
   return d;
 }
 
+// The extractor whose items feed the tag scores
+const TAG_EXTRACTOR = "function-tags";
+
+// The report reads an extractor's items through its dashboard, and the tag extractor's for the tag scores
+export function reportReadsExtractor(ext: ExtractorDefinition): boolean {
+  return asDashboard(ext.dashboard) !== undefined || ext.id === TAG_EXTRACTOR;
+}
+
+// A gap's issue type: its issue text before the "—"
+export function gapIssueType(gap: Pick<GapItem, "issue">): string {
+  return (gap.issue.split("—")[0] ?? "").trim();
+}
+
 function evaluateGaps(
   extractors: readonly ExtractorDefinition[],
   extractData: ExtractResult,
@@ -183,7 +196,7 @@ function buildPrompts(gaps: readonly GapItem[]): PromptBlock[] {
   const prompts: PromptBlock[] = [];
   const byIssueType = new Map<string, GapItem[]>();
   for (const g of gaps) {
-    const key = (g.issue.split("—")[0] ?? "").trim();
+    const key = gapIssueType(g);
     let bucket = byIssueType.get(key);
     if (!bucket) {
       bucket = [];
@@ -250,7 +263,7 @@ export function buildReportData(
   const hasTags = (item: unknown): item is Pick<FunctionTag, "tags"> =>
     typeof item === "object" && item !== null && "tags" in item &&
     Array.isArray(item.tags) && item.tags.every((tag: unknown) => typeof tag === "string");
-  const tagItems = (extract.extractors["function-tags"]?.items ?? []).filter(hasTags);
+  const tagItems = (extract.extractors[TAG_EXTRACTOR]?.items ?? []).filter(hasTags);
   if (tagItems.length > 0) {
     const allTags = [...new Set(tagItems.flatMap((a) => a.tags))];
     for (const tag of allTags) {

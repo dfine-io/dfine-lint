@@ -95,7 +95,7 @@ export default defineRule({
 
 | Helper | Does |
 | --- | --- |
-| `resolveCallee(call, checker)` | `ResolvedCallee \| undefined` - what a call, `new` or tagged template invokes, through aliases and member access, cached per node: `symbol`, declared `name` (a default export reads its declaration's name), `lib`, `packageName` (also via `declare module`), `moduleName` (an ambient module such as `"fs"`, `node:` dropped), `global` (a top-level global of the lib or a package; members and project code are not) |
+| `resolveCallee(call, checker)` | `ResolvedCallee \| undefined` - what a call, `new` or tagged template invokes, through aliases and member access, cached per node; a callee spelled other than a name or `a.b`, such as `(f)()` or `a["b"]()`, resolves to `undefined`: `symbol`, declared `name` (a default export reads its declaration's name), `lib`, `packageName` (also via `declare module`), `moduleName` (an ambient module such as `"fs"`, `node:` dropped), `global` (a top-level global of the lib or a package; members and project code are not) |
 | `resolveSymbol(checker, symbol)` | follow aliases to the original declaration |
 | `isFromPackage(identifier, checker, "react")` | the symbol resolves into that npm package or its ambient module - a project folder `react/` does not |
 | `isLibDeclaration(symbol)` | a declaration sits in TypeScript's own `lib.*.d.ts` (e.g. global `RegExp`, `Error`) - a project file of that name does not |
@@ -128,7 +128,7 @@ export default defineRule({
 | `isInBooleanContext(node)` | in a boolean position |
 | `isWriteTarget(expression)` | assigned (destructuring and `for...in`/`of` heads too), incremented, decremented or deleted |
 | `valueSymbolOf(identifier, checker)` | the variable an identifier names; in a shorthand `{ a }` the variable, not the property; in `{ a = b }` the default `b` names itself |
-| `tracesToParameter(expression, checker)` | carries a function parameter's value through exactly these forms: destructuring, local consts, property and element reads, templates, `+`, either branch of `?:`, `??` and `||`, parentheses, `as`, `<T>`, `satisfies`, `!`, `await`, and a TS lib call or `new` that converts the whole value through an argument or a method's receiver (`String(x)`, `new URL(x)`, `x.trim()`); any call inside a template or `+` ends the trace, through a local const too, and so do a project function and a reassigned variable; answered once per node |
+| `tracesToParameter(expression, checker)` | carries a function parameter's value through exactly these forms: destructuring, a local variable's initializer (never a later assignment), property and element reads, templates, `+`, either branch of `?:`, `??` and `||`, parentheses, `as`, `<T>`, `satisfies`, `!`, `await`, and a TS lib call or `new` that converts the whole value through an argument or a method's receiver (`String(x)`, `new URL(x)`, `x.trim()`); any call inside a template or `+` ends the trace, through a local too, and so does a project function; answered once per node |
 
 ### Detection
 

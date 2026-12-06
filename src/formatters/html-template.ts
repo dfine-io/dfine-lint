@@ -2,15 +2,17 @@
 // Pre-renders all HTML server-side. Client JS handles only UI interactions (tabs, search, toggle, copy).
 
 import { basename } from "node:path";
-import type {
-  ReportData,
-  ReportSummary,
-  FileFindings,
-  FindingGroup,
-  GapItem,
-  ScoreCard,
+import {
+  gapIssueType,
+  type ReportData,
+  type ReportSummary,
+  type FileFindings,
+  type FindingGroup,
+  type GapItem,
+  type ScoreCard,
 } from "./html-data.js";
 import type { GapSeverity } from "../extractor-types.js";
+import type { RuleCategory } from "../types.js";
 import { GAP_SEVERITIES } from "../core/constants.js";
 import { esc } from "./esc.js";
 
@@ -48,7 +50,7 @@ export function generateTemplate(data: ReportData): string {
     FINDINGS_TABLE: renderFindingsTable(data.findingsByRule),
     CATEGORY_TABLE: renderCategoryTable(data.findingsByRule),
     TOP_FILES: renderTopFiles(data.findingsByFile),
-    GAP_SUMMARY: renderGapSummary(data.gaps),
+    GAP_SUMMARY: renderGapSummary(severityGroups),
     RULE_COUNT: String(data.findingsByRule.length),
     RULE_CHIPS: renderFilterChips(data.findingsByRule),
     RULE_GROUPS: renderRuleGroups(data.findingsByFile, analyzed),
@@ -154,14 +156,13 @@ function renderTopFiles(files: readonly FileFindings[]): string {
   return `<table><thead><tr><th>File</th><th style="text-align:right">#</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function renderGapSummary(gaps: readonly GapItem[]): string {
-  const counts = { critical: 0, high: 0, medium: 0, low: 0 } satisfies Record<GapSeverity, number>;
-  for (const g of gaps) counts[g.severity]++;
+// One card per severity, an empty one included
+function renderGapSummary(groups: readonly SeverityGroup[]): string {
   return GAP_SEVERITIES
-    .map(
-      (s) =>
-        `<div class="gap-card"><div class="num" style="color:${GAP_COLORS[s]}">${counts[s]}</div><div class="lbl">${s}</div></div>`,
-    )
+    .map((s) => {
+      const count = groups.find((g) => g.sev === s)?.items.length ?? 0;
+      return `<div class="gap-card"><div class="num" style="color:${GAP_COLORS[s]}">${count}</div><div class="lbl">${s}</div></div>`;
+    })
     .join("");
 }
 
@@ -203,11 +204,9 @@ function renderRuleGroups(
   }
 
   return analyzed
-    .map(({ group: rule, prompt }) => {
+    .map(({ group: rule, analysis, prompt }) => {
       const routeMap = ruleFileMap.get(rule.ruleId);
-      const totalFiles = routeMap
-        ? [...routeMap.values()].reduce((s, fm) => s + fm.size, 0)
-        : 0;
+      const totalFiles = analysis.fileCount;
       let routeHtml = "";
       if (routeMap) {
         for (const [route, fileMap] of [...routeMap.entries()].sort(
@@ -336,7 +335,7 @@ function renderSeverityPrompts(groups: readonly SeverityGroup[]): string {
       const { sev, items } = group;
       const ruleBreakdown = new Map<string, number>();
       for (const g of items) {
-        const issue = (g.issue.split("—")[0] ?? "").trim();
+        const issue = gapIssueType(g);
         ruleBreakdown.set(issue, (ruleBreakdown.get(issue) ?? 0) + 1);
       }
       const breakdown = ruleBreakdown.size > 1
@@ -356,7 +355,8 @@ function renderSeverityPrompts(groups: readonly SeverityGroup[]): string {
 }
 
 function renderFixAllPrompt(data: ReportData, analyzed: readonly AnalyzedRule[]): string {
-  const allFiles = [...new Set(data.findingsByFile.map((f) => f.file))];
+  // findingsByFile holds one entry per file
+  const fileCount = data.findingsByFile.length;
   const lines: string[] = [];
   lines.push(
     `Complete remediation of ${data.summary.findings} dlint findings across ${data.summary.files} files.`,
@@ -379,7 +379,7 @@ function renderFixAllPrompt(data: ReportData, analyzed: readonly AnalyzedRule[])
   }
   lines.push("");
   lines.push(
-    `Top files by finding count (${Math.min(allFiles.length, 10)} of ${allFiles.length}):`,
+    `Top files by finding count (${Math.min(fileCount, 10)} of ${fileCount}):`,
   );
   for (const f of data.findingsByFile.slice(0, 10)) {
     lines.push(`  - ${basename(f.file)} (${f.findings.length})`);
@@ -410,19 +410,16 @@ function renderPerSeverityPrompts(groups: readonly SeverityGroup[]): string {
 
 // === Helpers ===
 
+// A project rule loads without type checks, so its category may be one this map lacks
+const CATEGORY_COLORS: Readonly<Record<string, string>> = {
+  quality: "blue",
+  security: "red",
+  architecture: "amber",
+  performance: "cyan",
+} satisfies Record<RuleCategory, string>;
+
 function catColor(category: string): string {
-  switch (category) {
-    case "quality":
-      return "blue";
-    case "security":
-      return "red";
-    case "architecture":
-      return "amber";
-    case "performance":
-      return "cyan";
-    default:
-      return "dim";
-  }
+  return CATEGORY_COLORS[category] ?? "dim";
 }
 
 function extractRoute(filePath: string): string {
@@ -441,7 +438,6 @@ type RuleAnalysis = {
   fileCount: number;
   subChecks: SubCheckCount[];
   topFiles: FileCount[];
-  allFilePaths: string[];
 };
 
 // How often one message pattern of a rule occurs
@@ -494,7 +490,6 @@ function analyzeRule(
     fileCount: fileCounts.size,
     subChecks,
     topFiles,
-    allFilePaths: [...fileCounts.keys()],
   };
 }
 

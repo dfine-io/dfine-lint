@@ -1,18 +1,18 @@
 // Blocks a throwing Zod parse of Next.js page params: invalid URL input must reach notFound(), not a 500.
 // Zod and lib calls resolve through resolveCallee; the params origin follows symbols, templates, `+`, `?:`, `??`
-// and `||`, and a lib call or new that takes it, like Promise.all([params]), Number(params.id) or params.id.trim().
+// and `||`, and a lib call or new that takes it, inside an array literal too: Promise.all([params]), params.id.trim().
 import ts from "typescript";
 import { defineRule, resolveCallee } from "@dfine-io-gmbh/dlint";
 
 const THROWING_PARSE_NAMES = new Set(["parse", "parseAsync"]);
 const FALLBACK_OPERATORS = new Set<ts.SyntaxKind>([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken]);
 
-function isNextJsPageFunction(fn: ts.FunctionLikeDeclaration, checker: ts.TypeChecker): boolean {
-  if (fn.parameters.length === 0) return false;
+// A Next.js page takes its props first, and they hold params or searchParams
+function pagePropsParameter(fn: ts.FunctionLikeDeclaration, checker: ts.TypeChecker): ts.ParameterDeclaration | undefined {
   const propsParam = fn.parameters[0];
-  if (!propsParam) return false;
+  if (!propsParam) return undefined;
   const propsType = checker.getTypeAtLocation(propsParam);
-  return !!propsType.getProperty("params") || !!propsType.getProperty("searchParams");
+  return propsType.getProperty("params") || propsType.getProperty("searchParams") ? propsParam : undefined;
 }
 
 function collectPageParamSymbols(
@@ -43,32 +43,12 @@ function throwingParseInput(node: ts.CallExpression, checker: ts.TypeChecker): t
 
 function unwrapExpression(node: ts.Node): ts.Node {
   let current: ts.Node = node;
-  while (true) {
-    if (ts.isPropertyAccessExpression(current)) {
-      current = current.expression;
-      continue;
-    }
-    if (ts.isElementAccessExpression(current)) {
-      current = current.expression;
-      continue;
-    }
-    if (ts.isAwaitExpression(current)) {
-      current = current.expression;
-      continue;
-    }
-    if (ts.isParenthesizedExpression(current)) {
-      current = current.expression;
-      continue;
-    }
-    if (ts.isNonNullExpression(current)) {
-      current = current.expression;
-      continue;
-    }
-    if (ts.isAsExpression(current) || ts.isTypeAssertionExpression(current) || ts.isSatisfiesExpression(current)) {
-      current = current.expression;
-      continue;
-    }
-    break;
+  while (
+    ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current) || ts.isAwaitExpression(current) ||
+    ts.isParenthesizedExpression(current) || ts.isNonNullExpression(current) || ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) || ts.isSatisfiesExpression(current)
+  ) {
+    current = current.expression;
   }
   return current;
 }
@@ -139,8 +119,7 @@ export default defineRule({
       if (!ts.isFunctionDeclaration(stmt) || !stmt.body) continue;
       const isDefaultExport = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
       if (!isDefaultExport) continue;
-      if (!isNextJsPageFunction(stmt, checker)) continue;
-      const propsParam = stmt.parameters[0];
+      const propsParam = pagePropsParameter(stmt, checker);
       if (!propsParam) continue;
       const paramSymbols = collectPageParamSymbols(propsParam, checker);
       if (paramSymbols.size === 0) continue;

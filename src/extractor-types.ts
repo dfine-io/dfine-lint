@@ -20,7 +20,7 @@ export type ExtractorDefinition = {
 };
 
 // A call a function makes: the callee's name and the file it resolves to
-type CallTarget = { name: string; file: string };
+export type CallTarget = { name: string; file: string };
 
 export type FunctionConsumption = {
   name: string;

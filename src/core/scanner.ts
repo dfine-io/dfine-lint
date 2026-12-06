@@ -5,11 +5,6 @@ import ignore from "ignore";
 
 import { MAX_FILE_SIZE as DEFAULT_MAX_FILE_SIZE, GIT_MAX_BUFFER, GIT_TIMEOUT_MS, DLINT_IGNORE_FILE } from "./constants.js";
 import type { CliOptions, DlintConfig } from "../types.js";
-let maxFileSize = DEFAULT_MAX_FILE_SIZE;
-
-function setMaxFileSize(size: number): void {
-  maxFileSize = size;
-}
 
 // execFile (not exec): git runs with an argument array and no shell; a failed call throws, so the CLI exits 2
 function gitExec(args: readonly string[], cwd: string): string {
@@ -52,7 +47,7 @@ function filterByExtension(files: readonly string[], extensions: readonly string
 }
 
 // A file that still exists and is not over the size limit; a deleted or unreadable one drops out
-function withinSizeLimit(projectPath: string, f: string): boolean {
+function withinSizeLimit(projectPath: string, f: string, maxFileSize: number): boolean {
   try {
     return statSync(join(projectPath, f)).size <= maxFileSize;
   } catch {
@@ -147,7 +142,8 @@ function noteExcluded(file: string, ig: ReturnType<typeof ignore>): void {
 
 // Files a run covers: explicit --files (directories expanded), a git selection, or the full scan
 export function collectFiles(opts: CliOptions, config: DlintConfig): string[] {
-  if (config.maxFileSize) setMaxFileSize(config.maxFileSize);
+  // An unset or zero maxFileSize keeps the default limit
+  const maxFileSize = config.maxFileSize ? config.maxFileSize : DEFAULT_MAX_FILE_SIZE;
   const include = config.include ?? ["**/*.ts", "**/*.tsx"];
   const extensions = include.map((p) => extname(p)).filter((e) => e.length > 1);
   if (extensions.length === 0) throw new Error(`include has no file pattern with an extension (e.g. "**/*.ts"): ${JSON.stringify(config.include)}`);
@@ -174,7 +170,7 @@ export function collectFiles(opts: CliOptions, config: DlintConfig): string[] {
     return expanded;
   }
   // Every git listing drops excluded, deleted and oversized files
-  const keep = (f: string): boolean => isIncluded(f) && !isExcluded(f) && withinSizeLimit(opts.path, f);
+  const keep = (f: string): boolean => isIncluded(f) && !isExcluded(f) && withinSizeLimit(opts.path, f, maxFileSize);
   if (opts.commit) return scanCommitFiles(opts.path, extensions).filter(keep);
   if (opts.branch) return scanBranchFiles(opts.path, extensions, config.baseBranch).filter(keep);
   if (opts.changed) return scanChangedFiles(opts.path, extensions).filter(keep);

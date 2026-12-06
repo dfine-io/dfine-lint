@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
 import { createJiti } from "jiti";
 import { BUNDLED_RULES_DIR, PACKAGE_ROOT } from "../core/constants.js";
@@ -30,13 +30,13 @@ export async function loadConfig(projectPath: string, configFile?: string): Prom
   return jiti.import<DlintConfig>(configPath, { default: true });
 }
 
-// Recursively collect all .ts files from a directory
-function collectRuleFiles(dir: string): string[] {
+// Recursively collect all .ts files from a directory, rule and extractor files alike
+function collectTsFiles(dir: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
-      files.push(...collectRuleFiles(full));
+      files.push(...collectTsFiles(full));
     } else if (entry.endsWith(".ts") && !entry.endsWith(".d.ts")) {
       files.push(full);
     }
@@ -72,7 +72,7 @@ export async function loadRules(
   const skipped: SkippedRule[] = [];
   const aliases = new Map<string, string>();
   for (const dir of dirs) {
-    for (const filePath of collectRuleFiles(dir)) {
+    for (const filePath of collectTsFiles(dir)) {
       let rule: RuleDefinition | undefined;
       try {
         const mod = await (dir === BUNDLED_RULES_DIR ? bundledJiti : jiti).import<DefaultExport<RuleDefinition>>(filePath);
@@ -82,7 +82,7 @@ export async function loadRules(
         skipped.push({ file: basename(filePath), reason: first ?? "failed to load" });
         continue;
       }
-      if (!rule?.check || !rule?.meta) {
+      if (!rule?.check || !rule.meta) {
         skipped.push({ file: basename(filePath), reason: "missing check/meta" });
         continue;
       }
@@ -92,7 +92,8 @@ export async function loadRules(
         continue;
       }
       rule.id = basename(filePath, ".ts");
-      aliases.set(filePath.replace(dir + "/", "").replace(/\.ts$/, ""), rule.id);
+      // Config keys name a nested rule with "/" on every platform
+      aliases.set(relative(dir, filePath).split(sep).join("/").replace(/\.ts$/, ""), rule.id);
       byId.set(rule.id, rule);
     }
   }
@@ -121,15 +122,14 @@ export async function loadExtractors(
   const dir = resolve(projectPath, config.extractorsDir ?? ".dlint/extractors");
   if (!existsSync(dir)) return builtIn;
 
-  const filePaths = collectRuleFiles(dir);
+  const filePaths = collectTsFiles(dir);
   const projectExtractors: ExtractorDefinition[] = [];
 
   for (const filePath of filePaths) {
     const mod = await jiti.import<DefaultExport<ExtractorDefinition>>(filePath);
     const def = mod.default;
-    if (!def?.id || !def?.extract) {
-      const relPath = filePath.replace(dir + "/", "");
-      throw new Error(`Invalid extractor (missing id/extract): ${relPath}`);
+    if (!def?.id || !def.extract) {
+      throw new Error(`Invalid extractor (missing id/extract): ${relative(dir, filePath)}`);
     }
     projectExtractors.push(def);
     // Project extractor overrides built-in with same ID
