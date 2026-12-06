@@ -273,16 +273,20 @@ function writeTimings(result: LintResult): void {
 
 if (opts.format === "html") {
   if (opts.fix) throw new Error("--fix cannot be combined with --format html: run --fix first, then render the report");
-  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor, projectDisplayName }] = await Promise.all([
-    loadExtractors(opts.path, config),
-    import("./core/extractor.js"),
-    import("./formatters/html.js"),
-    import("./formatters/html-data.js"),
-  ]);
+  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor, projectDisplayName }, { buildProgram }] =
+    await Promise.all([
+      loadExtractors(opts.path, config),
+      import("./core/extractor.js"),
+      import("./formatters/html.js"),
+      import("./formatters/html-data.js"),
+      import("./core/program.js"),
+    ]);
   // An extractor whose items no report section reads is not run
   const reportExtractors = extractors.filter(reportReadsExtractor);
-  const extractResult = extract(opts, reportExtractors, config);
-  const lintResult = lint(opts, rules, config, severity);
+  // One program serves the extractors and the rules, as building it is the run's largest fixed cost
+  const builtProgram = buildProgram(opts.path, config.tsconfig);
+  const extractResult = extract(opts, reportExtractors, config, builtProgram);
+  const lintResult = lint(opts, rules, config, severity, builtProgram);
   const { html, data } = formatHtml(lintResult, extractResult, rules, opts.path, reportExtractors);
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");

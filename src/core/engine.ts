@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { createProgram } from "./program.js";
+import { buildProgram } from "./program.js";
+import type { BuiltProgram } from "./program.js";
 import { buildReferenceIndex } from "./reference-index.js";
 import { collectFiles } from "./scanner.js";
 import { createOptionReader } from "../helpers/option-reader.js";
@@ -36,6 +37,8 @@ export function lint(
   allRules: readonly RuleDefinition[],
   config: DlintConfig,
   severity: SeverityPolicy,
+  // A run that extracts as well passes the program it built, so it is built once
+  sharedProgram?: BuiltProgram,
 ): LintResult {
   const start = performance.now();
   const diagnostics: Diagnostic[] = [];
@@ -43,9 +46,11 @@ export function lint(
   const files = collectFiles(opts, config);
   const filesAt = performance.now();
 
-  const program = createProgram(opts.path, config.tsconfig);
+  const { program, buildMs } = sharedProgram ?? buildProgram(opts.path, config.tsconfig);
   const checker = program.getTypeChecker();
   const programAt = performance.now();
+  // A shared build ran before this call, and its time still counts, so the total compares with a lint-only run
+  const sharedBuildMs = sharedProgram?.buildMs ?? 0;
   // The checker works lazily; under --benchmark it checks the files up front, so no rule carries that cost
   if (opts.benchmark) {
     for (const relPath of files) {
@@ -116,7 +121,7 @@ export function lint(
   const endAt = performance.now();
   const ms = (from: number, to: number): number => Math.round(to - from);
   const timings = {
-    phases: { files: ms(start, filesAt), program: ms(filesAt, programAt), types: ms(programAt, typesAt), references: Math.round(referencesMs), rules: Math.round(endAt - typesAt - referencesMs), cache: 0 },
+    phases: { files: ms(start, filesAt), program: Math.round(buildMs), types: ms(programAt, typesAt), references: Math.round(referencesMs), rules: Math.round(endAt - typesAt - referencesMs), cache: 0 },
     rules: [...ruleMs].map(([ruleId, total]) => ({ ruleId, ms: Math.round(total) })).sort((a, b) => b.ms - a.ms),
   } satisfies LintTimings;
 
@@ -130,7 +135,7 @@ export function lint(
     checkCount,
     errorCount,
     warningCount: diagnostics.length - errorCount,
-    durationMs: ms(start, endAt),
+    durationMs: Math.round(endAt - start + sharedBuildMs),
     fixableCount,
     ...(opts.benchmark ? { timings } : {}),
   };

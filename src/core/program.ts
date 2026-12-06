@@ -12,10 +12,10 @@ function isOptionError(d: ts.Diagnostic): boolean {
   return !!options && d.start >= options.pos && d.start < options.end;
 }
 
-// --format html builds two programs from one tsconfig: print each warning once per process
+// --fix lints again after writing, so two programs read one tsconfig: print each warning once per process
 const reportedWarnings = new Set<string>();
 
-export function createProgram(projectPath: string, tsconfigPath?: string): ts.Program {
+function createProgram(projectPath: string, tsconfigPath?: string): ts.Program {
   const configPath = resolve(projectPath, tsconfigPath ?? "tsconfig.json");
   const configText = ts.sys.readFile(configPath);
   if (configText === undefined) throw new Error(`tsconfig not found or unreadable: ${configPath}`);
@@ -42,6 +42,17 @@ export function createProgram(projectPath: string, tsconfigPath?: string): ts.Pr
     process.stderr.write(warning);
   }
   return ts.createProgram(parsed.fileNames, parsed.options);
+}
+
+/** A program with its type checker set up, and the milliseconds both took */
+export type BuiltProgram = { readonly program: ts.Program; readonly buildMs: number };
+
+/** Builds the program and its type checker, timed as the --benchmark program phase */
+export function buildProgram(projectPath: string, tsconfigPath?: string): BuiltProgram {
+  const start = performance.now();
+  const program = createProgram(projectPath, tsconfigPath);
+  program.getTypeChecker();
+  return { program, buildMs: performance.now() - start };
 }
 
 export function hasDirective(sourceFile: ts.SourceFile, directive: string): boolean {

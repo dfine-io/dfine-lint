@@ -1,18 +1,21 @@
 import { join } from "node:path";
 import type { CliOptions, DlintConfig } from "../types.js";
 import type { ExtractorDefinition, ExtractResult } from "../extractor-types.js";
-import { createProgram } from "./program.js";
+import { buildProgram } from "./program.js";
+import type { BuiltProgram } from "./program.js";
 import { collectFiles } from "./scanner.js";
 
 export function extract(
   opts: CliOptions,
   extractors: readonly ExtractorDefinition[],
-  config: DlintConfig
+  config: DlintConfig,
+  // A run that lints as well passes the program it built, so it is built once
+  sharedProgram?: BuiltProgram,
 ): ExtractResult {
   const start = performance.now();
   const files = collectFiles(opts, config);
 
-  const program = createProgram(opts.path, config.tsconfig);
+  const { program } = sharedProgram ?? buildProgram(opts.path, config.tsconfig);
   const checker = program.getTypeChecker();
   const sourceFiles = files.flatMap((f) => program.getSourceFile(join(opts.path, f)) ?? []);
   const results: ExtractResult["extractors"] = {};
