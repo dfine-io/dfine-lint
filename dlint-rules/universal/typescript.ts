@@ -1,6 +1,5 @@
-// Enforces TypeScript best practices: no `any` in public APIs, no `as` type assertions,
-// no non-null assertions (!), and proper use of discriminated unions.
-// Type safety at boundaries prevents error propagation through the codebase.
+// TypeScript practices: any in catches and annotations, string throws, double and non-null assertions, inferrable
+// annotations, empty interfaces, implicit any returns, unchecked index access and shadowed bindings.
 import ts from "typescript";
 import { defineRule, implicitAnyReturnName, isBuiltinCollection, isStringType } from "@dfine-io-gmbh/dlint";
 
@@ -39,10 +38,10 @@ export default defineRule({
       // no-inferrable-types: annotation matches inferred type (TypeChecker-verified)
       if (!offInferrable && ts.isVariableDeclaration(node) && node.type && node.initializer) {
         const annotatedType = ctx.checker.getTypeFromTypeNode(node.type);
-        const inferredType = ctx.checker.getTypeAtLocation(node.initializer);
+        // The flags test is cheap, so the initializer's type is read only for a primitive annotation
         if (
-          annotatedType === inferredType &&
-          (annotatedType.flags & (ts.TypeFlags.String | ts.TypeFlags.Number | ts.TypeFlags.Boolean))
+          annotatedType.flags & (ts.TypeFlags.String | ts.TypeFlags.Number | ts.TypeFlags.Boolean) &&
+          annotatedType === ctx.checker.getTypeAtLocation(node.initializer)
         ) {
           const typeName = ctx.checker.typeToString(annotatedType);
           ctx.reportAt(node.type, `Type '${typeName}' is inferrable — remove annotation`, { action: "remove-inferrable-type", pattern: "Remove inferrable type annotation", reference: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html", fix: { start: node.name.getEnd(), length: node.type.getEnd() - node.name.getEnd(), newText: "" } }, "no-inferrable-types");

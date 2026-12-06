@@ -82,7 +82,7 @@ Applies to every finding - the first setting that applies wins.
 
 - Expect a group to bundle rule ids and `ruleId:subCheckId` members under one severity.
 - Expect one built-in group, `opinionated`, shipped `off` - 25 style or architecture rules.
-- Expect it to hold 11 opinionated sub-checks as well.
+- Expect it to hold 10 opinionated sub-checks as well.
 - Expect their host rules: `performance`, `typescript`, `no-implicit-coercion`, `prefer-modern-api`.
 - Expect a zero-config run to gate universal bugs and framework-guarded checks only.
 - Turn the opinionated set on with one line - the first entry of the block below.

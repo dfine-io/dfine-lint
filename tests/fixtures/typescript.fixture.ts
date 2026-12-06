@@ -1,5 +1,5 @@
-// typescript — catch-any, throw-string, double-assertion, inferrable,
-// non-null-assertion, empty-interface, explicit-any, unsafe-index (8 of 10 subchecks).
+// typescript — catch-any, throw-string, double-assertion, inferrable, non-null-assertion, empty-interface,
+// explicit-any, unsafe-index, shadowed-binding, implicit-any-return (all 10 subchecks).
 declare const maybe: { v: number } | null;
 declare const num: number;
 declare const u: unknown;
