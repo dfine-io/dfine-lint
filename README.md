@@ -180,7 +180,7 @@ These constraints need types and cross-file information, so a text-based linter 
 
 - `semantic-clone`: Finds functions that do the same thing with a different look (type-equivalent + similar body). It skips the pairs `syntactic-clone` reports, so when you change that rule's `minCloneSimilarity` or `minStatements`, set `minSyntacticThreshold` or `minSyntacticStatements` here to the same value.
 - `syntactic-clone`: Finds near-identical copy-pasted blocks across files.
-- `complexity`: Flags functions that are too deep, too long, or too branchy.
+- `complexity`: Flags functions, methods, getters, setters and constructors that are too deep, too long, or too branchy.
 
 </details>
 

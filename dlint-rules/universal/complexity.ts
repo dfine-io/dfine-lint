@@ -1,6 +1,5 @@
-// Flags functions exceeding complexity thresholds: cyclomatic, nesting depth,
-// statement count, line count, parameter count, and callback depth.
-// High complexity correlates with bugs and makes code harder to test and review.
+// Flags functions, methods, accessors and constructors past complexity thresholds: cyclomatic, nesting depth,
+// statement count, line count, parameter count and callback depth.
 import ts from "typescript";
 import { defineRule, functionComplexity, isFunctionNode } from "@dfine-io-gmbh/dlint";
 
@@ -34,9 +33,19 @@ function measureCallbackDepth(root: ts.Node): number {
   return maxDepth;
 }
 
-function getFunctionName(node: ts.Node): string {
-  if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name)
-    return ts.isComputedPropertyName(node.name) ? node.name.getText() : node.name.text;
+// A unit complexity is measured on: a function, an arrow, a method, an accessor or a constructor
+function isComplexityUnit(node: ts.Node): node is ts.FunctionLikeDeclaration {
+  return isFunctionNode(node) || ts.isAccessor(node) || ts.isConstructorDeclaration(node);
+}
+
+function getFunctionName(node: ts.FunctionLikeDeclaration): string {
+  if (ts.isConstructorDeclaration(node)) return "constructor";
+  if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isAccessor(node)) && node.name) {
+    const name = ts.isComputedPropertyName(node.name) ? node.name.getText() : node.name.text;
+    if (ts.isGetAccessorDeclaration(node)) return `get ${name}`;
+    if (ts.isSetAccessorDeclaration(node)) return `set ${name}`;
+    return name;
+  }
   if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name))
     return node.parent.name.text;
   return "(anonymous)";
@@ -57,7 +66,7 @@ export default defineRule({
     const maxCallbacks = ctx.ruleOption.number("maxCallbacks", MAX_CALLBACKS);
 
     ctx.walk((node) => {
-      if (!isFunctionNode(node)) return;
+      if (!isComplexityUnit(node)) return;
       if (!node.body) return;
       const name = getFunctionName(node);
 

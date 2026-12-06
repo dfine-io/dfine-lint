@@ -40,13 +40,18 @@ export function tooManyStatements() { // EXPECT: complexity
   return s1 + s26;
 }
 
-// NEGATIVE: a nested getter's paths count on their own, not toward the function holding it
+// A nested getter is its own unit: its 17 paths flag the getter, never the function holding it
 export function holdsGetter(n: number) {
   return {
-    get matches() {
+    get matches() { // EXPECT: complexity
       return n === 1 || n === 2 || n === 3 || n === 4 || n === 5 || n === 6 || n === 7 || n === 8 || n === 9 || n === 10 || n === 11 || n === 12 || n === 13 || n === 14 || n === 15 || n === 16;
     },
   };
+}
+
+// POSITIVE: a constructor is its own unit (5 parameters > 4)
+export class Wide {
+  constructor(readonly a: number, readonly b: number, readonly c: number, readonly d: number, readonly e: number) {} // EXPECT: complexity
 }
 
 // NEGATIVE: simple function under all thresholds

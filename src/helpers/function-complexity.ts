@@ -1,6 +1,6 @@
 import ts from "typescript";
 
-/** True for a function declaration or expression, an arrow or a method, never an accessor or constructor: the units complexity is measured on */
+/** True for a function declaration or expression, an arrow or a method, never an accessor or constructor */
 export function isFunctionNode(
   node: ts.Node,
 ): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration {
