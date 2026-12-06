@@ -31,7 +31,7 @@ function matchTags(callNames: Set<string>, tags: readonly string[]): string[] {
     let regex = tagRegexes.get(tag);
     if (regex === undefined) {
       regex = null;
-      if (!/[+*]{2,}|(\+\+|\*\*)|(\([^)]*\+\)[*+])/.test(tag)) {
+      if (!/[+*]{2,}|(\([^)]*\+\)[*+])/.test(tag)) {
         try {
           regex = new RegExp(tag);
         } catch {
@@ -40,8 +40,13 @@ function matchTags(callNames: Set<string>, tags: readonly string[]): string[] {
       }
       tagRegexes.set(tag, regex);
     }
-    const compiled = regex;
-    if (compiled && [...callNames].some((name) => compiled.test(name))) matched.push(tag);
+    if (!regex) continue;
+    for (const name of callNames) {
+      if (regex.test(name)) {
+        matched.push(tag);
+        break;
+      }
+    }
   }
   return matched;
 }

@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
-import { resolve, join, dirname, basename } from "node:path";
+import { resolve, join, dirname } from "node:path";
 import { lint } from "./core/engine.js";
 import { loadConfig, loadExtractors, loadRules } from "./config/loader.js";
 import { formatTable } from "./formatters/table.js";
@@ -31,7 +31,7 @@ function writeStdout(text: string): Promise<void> {
 // ============================================================================
 
 if (process.argv[2] === "init") {
-  const projectPath = resolve(process.cwd());
+  const projectPath = process.cwd();
 
   // Universal rules load from the package at runtime — only project-specific rules live in .dlint/rules.
   mkdirSync(join(projectPath, ".dlint", "rules"), { recursive: true });
@@ -95,7 +95,8 @@ Scan modes (default: full project):
 Config & target:
   --config <file>               Load this config; rulesDir + tsconfig resolve from its directory,
                                 so one rule set lints app + workers + packages from any cwd
-  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present (default: cwd)
+  --path <dir>                  Project root, loads <dir>/dlint.config.ts if present
+                                (default: the --config file's directory, else cwd)
   --rules <id...>               Only run these rule ids
 
 Output:
@@ -268,24 +269,24 @@ function writeTimings(result: LintResult): void {
 
 if (opts.format === "html") {
   if (opts.fix) throw new Error("--fix cannot be combined with --format html: run --fix first, then render the report");
-  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor }] = await Promise.all([
+  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor, projectDisplayName }] = await Promise.all([
     loadExtractors(opts.path, config),
     import("./core/extractor.js"),
     import("./formatters/html.js"),
     import("./formatters/html-data.js"),
   ]);
   // An extractor whose items no report section reads is not run
-  const extractResult = extract(opts, extractors.filter(reportReadsExtractor), config);
+  const reportExtractors = extractors.filter(reportReadsExtractor);
+  const extractResult = extract(opts, reportExtractors, config);
   const lintResult = lint(opts, rules, config, severity);
-  const { html, data } = formatHtml(lintResult, extractResult, rules, opts.path, extractors);
+  const { html, data } = formatHtml(lintResult, extractResult, rules, opts.path, reportExtractors);
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");
   const yy = String(now.getFullYear()).slice(2);
   const hh = String(now.getHours()).padStart(2, "0");
   const min = String(now.getMinutes()).padStart(2, "0");
-  const projectName = basename(opts.path) || "dlint";
-  const baseName = `${dd}${mm}${yy}_${hh}h${min}_${projectName}_dlint-report`;
+  const baseName = `${dd}${mm}${yy}_${hh}h${min}_${projectDisplayName(opts.path)}_dlint-report`;
   const reportDir = join(opts.path, ".dlint", "report");
   mkdirSync(reportDir, { recursive: true });
   writeFileSync(join(reportDir, `${baseName}.html`), html);

@@ -4,6 +4,7 @@
 import { basename } from "node:path";
 import {
   gapIssueType,
+  projectDisplayName,
   type ReportData,
   type ReportSummary,
   type FileFindings,
@@ -25,11 +26,9 @@ const GAP_COLORS = {
 
 // === Template injection ===
 
-function inject(template: string, vars: Record<string, string>): string {
-  let result = template;
-  for (const [key, value] of Object.entries(vars))
-    result = result.replaceAll(`{{${key}}}`, value);
-  return result;
+// One pass over the template: an inserted section is never scanned again, and a replacer function expands no $ pattern
+function inject(template: string, vars: Readonly<Record<string, string>>): string {
+  return template.replace(/\{\{([A-Z_]+)\}\}/g, (placeholder: string, key: string) => vars[key] ?? placeholder);
 }
 
 // === Entry point ===
@@ -39,7 +38,7 @@ export function generateTemplate(data: ReportData): string {
   const clones = cloneFindings(data.findingsByFile);
   const severityGroups = gapsBySeverity(data.gaps);
   return inject(TEMPLATE, {
-    META_PROJECT: esc(basename(data.meta.projectPath) || "dlint"),
+    META_PROJECT: esc(projectDisplayName(data.meta.projectPath)),
     META_FILES: String(data.summary.files),
     META_RULES: String(data.summary.rules),
     META_FINDINGS: String(data.summary.findings),
@@ -296,7 +295,7 @@ function renderGapTable(gaps: readonly GapItem[]): string {
     high: "sev-h",
     medium: "sev-m",
     low: "sev-l",
-  } as const;
+  } as const satisfies Record<GapSeverity, string>;
   const rows = gaps
     .map(
       (g) =>
@@ -361,7 +360,7 @@ function renderFixAllPrompt(data: ReportData, analyzed: readonly AnalyzedRule[])
     `Complete remediation of ${data.summary.findings} dlint findings across ${data.summary.files} files.`,
   );
   lines.push("");
-  lines.push("Priority: CRITICAL -> HIGH -> MEDIUM -> LOW");
+  lines.push(`Priority: ${GAP_SEVERITIES.map((s) => s.toUpperCase()).join(" -> ")}`);
   lines.push("");
   lines.push("Rule breakdown:");
   for (const { group: g, analysis } of analyzed) {
@@ -429,11 +428,8 @@ function extractRoute(filePath: string): string {
 
 // === Rich Prompt System ===
 
+// What a rule's findings add to its FindingGroup: files, message patterns and the files with the most findings
 type RuleAnalysis = {
-  ruleId: string;
-  category: string;
-  description: string;
-  count: number;
   fileCount: number;
   subChecks: SubCheckCount[];
   topFiles: FileFindingCount[];
@@ -442,7 +438,7 @@ type RuleAnalysis = {
 // How often one message pattern of a rule occurs
 type SubCheckCount = { pattern: string; count: number };
 // How many findings of a rule one file holds
-type FileFindingCount = { path: string; shortName: string; count: number };
+type FileFindingCount = { path: string; count: number };
 
 type AnalyzedRule = { group: FindingGroup; analysis: RuleAnalysis; prompt: string };
 // Per rule: how often each message pattern fires, and in which files
@@ -461,38 +457,23 @@ function analyzeRules(groups: readonly FindingGroup[], byFile: readonly FileFind
     }
   }
   return groups.map((group) => {
-    const analysis = analyzeRule(group, tallies.get(group.ruleId) ?? { messageCounts: new Map(), fileCounts: new Map() });
-    return { group, analysis, prompt: buildRichPrompt(analysis) };
+    const analysis = analyzeRule(tallies.get(group.ruleId) ?? { messageCounts: new Map(), fileCounts: new Map() });
+    return { group, analysis, prompt: buildRichPrompt(group, analysis) };
   });
 }
 
-function analyzeRule(
-  { ruleId, category, description, count }: FindingGroup,
-  { messageCounts, fileCounts }: RuleTally,
-): RuleAnalysis {
+function analyzeRule({ messageCounts, fileCounts }: RuleTally): RuleAnalysis {
   const subChecks = [...messageCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([pattern, ct]) => ({ pattern, count: ct }));
   const topFiles = [...fileCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8)
-    .map(([path, ct]) => ({
-      path,
-      shortName: basename(path),
-      count: ct,
-    }));
-  return {
-    ruleId,
-    category,
-    description,
-    count,
-    fileCount: fileCounts.size,
-    subChecks,
-    topFiles,
-  };
+    .map(([path, ct]) => ({ path, count: ct }));
+  return { fileCount: fileCounts.size, subChecks, topFiles };
 }
 
-function buildRichPrompt(analysis: RuleAnalysis): string {
+function buildRichPrompt(group: FindingGroup, analysis: RuleAnalysis): string {
   const subCheckBreakdown =
     analysis.subChecks.length > 1
       ? "Violation breakdown:\n" +
@@ -506,15 +487,15 @@ function buildRichPrompt(analysis: RuleAnalysis): string {
         "\n"
       : "";
   const topFilesStr = analysis.topFiles
-    .map((f) => `  - ${f.shortName} (${f.count})`)
+    .map((f) => `  - ${basename(f.path)} (${f.count})`)
     .join("\n");
   const cmdFiles = analysis.topFiles.map((f) => f.path).join(" ");
   return [
-    `[${analysis.ruleId}] ${analysis.count} findings across ${analysis.fileCount} files`,
-    `Category: ${analysis.category} — ${analysis.description}`,
+    `[${group.ruleId}] ${group.count} findings across ${analysis.fileCount} files`,
+    `Category: ${group.category} — ${group.description}`,
     "",
     subCheckBreakdown,
-    `Top-impact files (${Math.min(analysis.topFiles.length, 8)} of ${analysis.fileCount}):`,
+    `Top-impact files (${analysis.topFiles.length} of ${analysis.fileCount}):`,
     topFilesStr,
     "",
     `Verify: npx dlint --files ${cmdFiles}`,
@@ -531,7 +512,7 @@ const TEMPLATE = `<!DOCTYPE html>
 <title>dlint — {{META_PROJECT}}</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-:root{--bg:#0a0a12;--surface:#10101c;--surface2:#161628;--border:#1e1e38;--text:#c8c8d8;--dim:#555570;--bright:#eeeef6;--green:#22c55e;--amber:#f59e0b;--red:#ef4444;--blue:#6366f1;--cyan:#06b6d4;--pink:#ec4899}
+:root{--bg:#0a0a12;--surface:#10101c;--surface2:#161628;--border:#1e1e38;--text:#c8c8d8;--dim:#555570;--bright:#eeeef6;--green:#22c55e;--amber:#f59e0b;--red:#ef4444;--blue:#6366f1;--cyan:#06b6d4}
 html,body{background:var(--bg);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.6;height:100%;overflow:hidden}
 body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.03) 2px,rgba(0,0,0,0.03) 4px)}
 .shell{display:flex;flex-direction:column;height:100vh}

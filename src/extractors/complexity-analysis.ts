@@ -14,7 +14,8 @@ function analyzeFunction(
   let helperFunctionCount = 0;
 
   function walk(n: ts.Node, depth: number): void {
-    if (isBranch(n)) {
+    const branch = isBranch(n);
+    if (branch) {
       branchCount++;
       cognitiveComplexity += depth + 1;
       if (depth + 1 > maxNestingDepth) maxNestingDepth = depth + 1;
@@ -22,7 +23,8 @@ function analyzeFunction(
     const isNestedFn = (ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) ||
       ts.isFunctionExpression(n)) && n !== node;
     if (isNestedFn) helperFunctionCount++;
-    ts.forEachChild(n, (child) => walk(child, isBranch(n) ? depth + 1 : depth));
+    const childDepth = branch ? depth + 1 : depth;
+    ts.forEachChild(n, (child) => walk(child, childDepth));
   }
   walk(node, 0);
 

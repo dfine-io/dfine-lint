@@ -91,6 +91,11 @@ export function reportReadsExtractor(ext: ExtractorDefinition): boolean {
   return asDashboard(ext.dashboard) !== undefined || ext.id === FUNCTION_TAGS_EXTRACTOR_ID;
 }
 
+// The project name a report shows and names its files after: the project folder, else "dlint"
+export function projectDisplayName(projectPath: string): string {
+  return basename(projectPath) || "dlint";
+}
+
 // A gap's issue type: its issue text before the "—"
 export function gapIssueType(gap: Pick<GapItem, "issue">): string {
   return (gap.issue.split("—")[0] ?? "").trim();
