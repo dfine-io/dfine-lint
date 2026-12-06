@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { resolve, join, dirname } from "node:path";
@@ -124,10 +124,11 @@ if (
 }
 
 // These modules load typescript, so init and --help above answer without it
-const [{ lint }, { loadConfig, loadExtractors, loadRules }, { OUTPUT_FORMATS }] = await Promise.all([
+const [{ lint }, { loadConfig, loadExtractors, loadRules }, { OUTPUT_FORMATS }, { buildProgram }] = await Promise.all([
   import("./core/engine.js"),
   import("./config/loader.js"),
   import("./core/constants.js"),
+  import("./core/program.js"),
 ]);
 
 // Collect all non-flag args after a --flag until the next --flag
@@ -273,14 +274,12 @@ function writeTimings(result: LintResult): void {
 
 if (opts.format === "html") {
   if (opts.fix) throw new Error("--fix cannot be combined with --format html: run --fix first, then render the report");
-  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor, projectDisplayName }, { buildProgram }] =
-    await Promise.all([
-      loadExtractors(opts.path, config),
-      import("./core/extractor.js"),
-      import("./formatters/html.js"),
-      import("./formatters/html-data.js"),
-      import("./core/program.js"),
-    ]);
+  const [extractors, { extract }, { formatHtml }, { reportReadsExtractor, projectDisplayName }] = await Promise.all([
+    loadExtractors(opts.path, config),
+    import("./core/extractor.js"),
+    import("./formatters/html.js"),
+    import("./formatters/html-data.js"),
+  ]);
   // An extractor whose items no report section reads is not run
   const reportExtractors = extractors.filter(reportReadsExtractor);
   // One program serves the extractors and the rules, as building it is the run's largest fixed cost
@@ -302,6 +301,8 @@ if (opts.format === "html") {
     join(reportDir, `${baseName}.json`),
     JSON.stringify(data, null, 2),
   );
+  // extract ran on the shared program, so its line holds the extractors' own time
+  if (opts.benchmark) process.stderr.write(`dlint timing: extract ${extractResult.durationMs}ms\n`);
   writeTimings(lintResult);
   await writeStdout(`dlint: report generated → .dlint/report/${baseName}.html\n`);
   process.exit(failsRun(lintResult) ? 1 : 0);
@@ -314,7 +315,8 @@ if (opts.extract) {
   process.exit(0);
 }
 
-let result = lint(opts, rules, config, severity);
+const builtProgram = buildProgram(opts.path, config.tsconfig);
+let result = lint(opts, rules, config, severity, builtProgram);
 
 if (opts.fix && result.fixableCount > 0) {
   const { applyFixes } = await import("./core/fixer.js");
@@ -332,8 +334,12 @@ if (opts.fix && result.fixableCount > 0) {
       process.stderr.write(`  ${r.file}: ${r.applied} fixes\n`);
     }
   } else if (totalApplied > 0) {
-    // Report what is left after the fixes: lint the same file set again
-    result = lint(opts, rules, config, severity);
+    // Report what is left after the fixes: lint again, parsing only the rewritten files, a symlink's target too
+    const rewrittenFiles = new Set(
+      fixResults.filter((r) => r.applied > 0).flatMap((r) => [resolve(opts.path, r.file), realpathSync(resolve(opts.path, r.file))]),
+    );
+    const beforeFixes = { program: builtProgram.program, rewrittenFiles };
+    result = lint(opts, rules, config, severity, buildProgram(opts.path, config.tsconfig, beforeFixes));
   }
 }
 if (skippedRules.length > 0) result.skippedRules = skippedRules;

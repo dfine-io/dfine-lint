@@ -33,22 +33,13 @@ function measureCallbackDepth(root: ts.Node): number {
   return maxDepth;
 }
 
-// A unit complexity is measured on: a function, an arrow, a method, an accessor or a constructor
-function isComplexityUnit(node: ts.Node): node is ts.FunctionLikeDeclaration {
-  return isFunctionNode(node) || ts.isAccessor(node) || ts.isConstructorDeclaration(node);
-}
-
 function getFunctionName(node: ts.FunctionLikeDeclaration): string {
   if (ts.isConstructorDeclaration(node)) return "constructor";
-  if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isAccessor(node)) && node.name) {
-    const name = ts.isComputedPropertyName(node.name) ? node.name.getText() : node.name.text;
-    if (ts.isGetAccessorDeclaration(node)) return `get ${name}`;
-    if (ts.isSetAccessorDeclaration(node)) return `set ${name}`;
-    return name;
-  }
-  if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name))
-    return node.parent.name.text;
-  return "(anonymous)";
+  // The declared name, else the variable or property a function expression or arrow is assigned to
+  const name = ts.getNameOfDeclaration(node)?.getText() ?? "(anonymous)";
+  if (ts.isGetAccessorDeclaration(node)) return `get ${name}`;
+  if (ts.isSetAccessorDeclaration(node)) return `set ${name}`;
+  return name;
 }
 
 export default defineRule({
@@ -66,7 +57,8 @@ export default defineRule({
     const maxCallbacks = ctx.ruleOption.number("maxCallbacks", MAX_CALLBACKS);
 
     ctx.walk((node) => {
-      if (!isComplexityUnit(node)) return;
+      // A unit complexity is measured on: a function, an arrow, a method, an accessor or a constructor
+      if (!isFunctionNode(node) && !ts.isAccessor(node) && !ts.isConstructorDeclaration(node)) return;
       if (!node.body) return;
       const name = getFunctionName(node);
 

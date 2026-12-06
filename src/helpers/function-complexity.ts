@@ -12,33 +12,27 @@ export function isFunctionNode(
   );
 }
 
-// A statement that nests the code below it one level deeper
-function isControlFlow(node: ts.Node): boolean {
+// A statement that picks a path or repeats one: if, switch or a loop
+function isChoiceOrLoop(node: ts.Node): boolean {
   return (
     ts.isIfStatement(node) ||
+    ts.isSwitchStatement(node) ||
     ts.isForStatement(node) ||
     ts.isForInStatement(node) ||
     ts.isForOfStatement(node) ||
     ts.isWhileStatement(node) ||
-    ts.isDoStatement(node) ||
-    ts.isSwitchStatement(node) ||
-    ts.isTryStatement(node)
+    ts.isDoStatement(node)
   );
+}
+
+// A statement that nests the code below it one level deeper
+function isControlFlow(node: ts.Node): boolean {
+  return isChoiceOrLoop(node) || ts.isTryStatement(node);
 }
 
 // A node that adds a path through a function: if, ternary, switch, a loop or catch
 export function isBranch(node: ts.Node): boolean {
-  return (
-    ts.isIfStatement(node) ||
-    ts.isConditionalExpression(node) ||
-    ts.isSwitchStatement(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isWhileStatement(node) ||
-    ts.isDoStatement(node) ||
-    ts.isCatchClause(node)
-  );
+  return isChoiceOrLoop(node) || ts.isConditionalExpression(node) || ts.isCatchClause(node);
 }
 
 // Nesting depth and cyclomatic complexity of one function body

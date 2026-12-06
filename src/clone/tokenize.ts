@@ -85,22 +85,6 @@ function tokenizeNode(node: ts.Node, tokens: string[]): void {
   ts.forEachChild(node, (child) => tokenizeNode(child, tokens));
 }
 
-function getFunctionName(node: ts.Node, sf: ts.SourceFile): string {
-  if (
-    (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) &&
-    node.name
-  ) {
-    return node.name.getText(sf);
-  }
-  if (
-    ts.isVariableDeclaration(node.parent) &&
-    ts.isIdentifier(node.parent.name)
-  ) {
-    return node.parent.name.text;
-  }
-  return "<anonymous>";
-}
-
 // Both clone rules tokenize the whole program: one pass per source file serves both
 const blockCache = new WeakMap<ts.SourceFile, TokenizedBlock[]>();
 
@@ -111,9 +95,8 @@ export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
   const blocks: TokenizedBlock[] = [];
 
   function visit(node: ts.Node): void {
-    const body = isFunctionNode(node) && node.body && ts.isBlock(node.body) ? node.body : undefined;
-
-    if (body) {
+    if (isFunctionNode(node) && node.body && ts.isBlock(node.body)) {
+      const body = node.body;
       const stmtCount = body.statements.length;
       if (stmtCount >= 5) {
         const tokens: string[] = [];
@@ -122,7 +105,8 @@ export function tokenizeFile(sf: ts.SourceFile): TokenizedBlock[] {
         blocks.push({
           tokens,
           file: sf.fileName,
-          name: getFunctionName(node, sf),
+          // The declared name, else the variable or property a function expression or arrow is assigned to
+          name: ts.getNameOfDeclaration(node)?.getText(sf) ?? "<anonymous>",
           line: line + 1,
           stmtCount,
           node,
