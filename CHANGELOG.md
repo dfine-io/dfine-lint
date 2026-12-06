@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.6.0
+
+- Added `ctx.ruleOption`: a rule reads typed `ruleOptions` values and gets its default when a key is unset
+- Added SDK helpers `tracesToParameter`, `functionComplexity`, `isFunctionNode` and `implicitAnyReturnName`
+- Added SDK helpers `isNullishValue`, `isTypeReference` and `sharesReceiverTypes`
+- Added `minSyntacticStatements` to `semantic-clone`, to match `minStatements` of `syntactic-clone`
+- Changed a wrong `ruleOptions` value like `maxDepth: "4"` to exit 2 with the rule and key, not run silently
+- Changed a list option to take a single value too, so `syncIo: "openSync"` reads as `["openSync"]`
+- Changed regex tags to at most 2 quantifiers, 8 alternatives and no repeated group
+- Changed an invalid or over-limit regex tag to stop `--extract` and the html report, naming the tag
+- Removed the `typescript` sub-check `null-check`, which repeated tsc's own `strictNullChecks` error
+- Changed a config that names `typescript:null-check` to keep working; the entry has no effect
+- Changed `complexity` to measure getters, setters and constructors as units of their own
+- Changed `complexity` to report a constructor with more than 4 parameters
+- Removed the async-effect check of `react`, since `no-misused-promises` reports every async effect
+- Changed `no-ssrf` to flag only a URL that carries input, and no longer one built from module constants
+- Changed `unnecessary-use-server` to report an action file that only other action files import
+- Changed `timings.phases.cache` to deprecated, always 0, as dlint no longer writes a build info file
+- Improved the taint rules and the page-param check to follow input through destructuring and casts
+- Improved taint tracing through local consts, `satisfies`, templates, `+`, `?:`, `??` and `||`
+- Improved taint tracing through built-in conversions such as `String(x)`, `new URL(x)` or `url.trim()`
+- Improved the `no-non-literal-*` rules and `no-child-process` to flag input wrapped in `String(x)`
+- Improved `input-validation` on index signatures, intersections, constrained generics and `object` params
+- Improved `nested-component` to report only a function its scope mounts as a JSX tag
+- Improved `semantic-clone` to report near-identical pairs under 10 statements
+- Improved `semantic-clone` to report the pairs `syntactic-clone` skips
+- Improved `unsafe-optional-chain` to check every link of a chain
+- Improved `type-precision` to report a redundant `x !== undefined`
+- Improved `deprecated-usage` to check parameter defaults and class fields
+- Improved `react` to check state setters in effects of `.ts` hook files
+- Improved the rule phase to share one node list per file, about 3 s less on a 2,000-file project
+- Improved a one-file run to skip the reference index, from about 12 s down to 4 s on a 2,000-file project
+- Improved the html report to run only the extractors it reads, about 3.5 s less on 2,000 files
+- Improved the html report to build the TypeScript program once, about 4 s less on 2,000 files
+- Improved `--help` and `init` to answer without loading TypeScript, in about 30 ms instead of 170 ms
+- Fixed an import cycle deciding `no-client-server-only-import` and `unnecessary-use-server` by lint order
+- Fixed piped output being cut at 64 KiB, so `dlint --format json | jq` gets the whole report
+- Fixed `--path=<dir>`, which fell back to the working directory
+- Fixed `input-validation` overflowing the stack on an expanding generic alias
+- Fixed a project rule that throws a plain value crashing the run; the rule is now skipped
+- Fixed the html report to keep `$` patterns and `{{...}}` in finding text as written
+- Fixed the Prompts and Categories counts, extractor scores and json `summary.actions` of the html report
+- Fixed rule and extractor paths on Windows
+- Fixed the complexity extractor to report the same cyclomatic number as the `complexity` rule
+- Fixed `semantic-clone` comparing a pair on another function of the same name
+- Fixed `redundant-nullcheck` reporting the undefined check of a narrowed or unconstrained generic
+- Fixed `syntax` reporting a `using` declaration as `var`
+- Fixed `no-secrets` accepting a pattern file of the wrong shape; it now stops with a clear message
+
 ## 1.5.6
 
 - Added the config keys `extractorsDir`, `baseBranch`, `tags` and `directive` to the bundled skill docs
